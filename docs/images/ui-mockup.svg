@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+  <rect width="1200" height="760" fill="#ffffff"/>
+
+  <!-- 창 -->
+  <rect x="10" y="10" width="1180" height="740" rx="10" fill="#f4f5f7" stroke="#c9ccd1"/>
+  <path d="M10 20 a10 10 0 0 1 10 -10 h1160 a10 10 0 0 1 10 10 v26 h-1180 z" fill="#2b2f36"/>
+  <circle cx="30" cy="28" r="6" fill="#ff5f57"/><circle cx="50" cy="28" r="6" fill="#febc2e"/><circle cx="70" cy="28" r="6" fill="#28c840"/>
+  <text x="600" y="33" fill="#e6e6e6" font-size="14" text-anchor="middle">HUD_PPT — sample_game</text>
+
+  <!-- 상단 바 -->
+  <rect x="10" y="46" width="1180" height="48" fill="#ffffff" stroke="#e1e3e6"/>
+  <rect x="24" y="57" width="170" height="26" rx="13" fill="#e8f6ec"/>
+  <circle cx="40" cy="70" r="5" fill="#28a745"/>
+  <text x="52" y="75" font-size="13" fill="#1d6b35">emulator-5554 연결됨</text>
+  <text x="214" y="75" font-size="14" fill="#555">현재 위치</text>
+  <text x="280" y="75" font-size="15" fill="#222" font-weight="bold">메인 › 1 가방</text>
+  <rect x="930" y="56" width="110" height="28" rx="6" fill="#ffffff" stroke="#c9ccd1"/>
+  <text x="985" y="75" font-size="13" text-anchor="middle" fill="#333">저장</text>
+  <rect x="1052" y="56" width="124" height="28" rx="6" fill="#2060e0"/>
+  <text x="1114" y="75" font-size="13" text-anchor="middle" fill="#fff" font-weight="bold">PPT 만들기</text>
+
+  <!-- 왼쪽: 메뉴 트리 -->
+  <rect x="10" y="94" width="280" height="610" fill="#ffffff" stroke="#e1e3e6"/>
+  <text x="26" y="124" font-size="15" font-weight="bold" fill="#222">메뉴 트리</text>
+  <g font-size="14" fill="#333">
+    <text x="30" y="160">▾ 메인</text>
+    <rect x="40" y="172" width="240" height="28" rx="5" fill="#e6efff"/>
+    <text x="50" y="191" fill="#2060e0" font-weight="bold">▶ ▾ 1 가방</text>
+    <text x="74" y="222">├ 1-1 장비 탭</text>
+    <rect x="66" y="232" width="214" height="26" rx="5" fill="none" stroke="#e02020" stroke-dasharray="4 3"/>
+    <text x="74" y="250">└ 1-2 소모품 탭</text>
+    <text x="50" y="282">▸ 2 상점</text>
+    <text x="50" y="312">▸ 3 설정</text>
+    <text x="118" y="312" font-size="12" fill="#999">(캡처 없음)</text>
+  </g>
+  <line x1="26" y1="340" x2="274" y2="340" stroke="#eee"/>
+  <g font-size="12" fill="#777">
+    <text x="26" y="366">▶ 파란 배경 = 지금 위치</text>
+    <text x="26" y="388">(게임이 있는 화면 = 오른쪽 캡처)</text>
+    <text x="26" y="410">점선 = 선택한 기록 버튼</text>
+    <text x="26" y="440">항목 클릭: 위치 맞추기</text>
+    <text x="26" y="460">(게임은 누르지 않음)</text>
+  </g>
+
+  <!-- 오른쪽: 캡처 화면 (16:9) -->
+  <text x="310" y="122" font-size="14" fill="#555">캡처 화면 · 1 가방</text>
+  <text x="1176" y="122" font-size="12" fill="#999" text-anchor="end">2026-12-10 14:32 캡처</text>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e3a4c"/><stop offset="1" stop-color="#2f5d3a"/>
+    </linearGradient>
+  </defs>
+  <rect x="310" y="134" width="866" height="487" fill="url(#bg)"/>
+  <!-- 게임 HUD (흐리게) -->
+  <g fill="#ffffff" opacity="0.18">
+    <rect x="326" y="148" width="150" height="34" rx="6"/>
+    <circle cx="1140" cy="166" r="18"/><circle cx="1094" cy="166" r="18"/>
+    <circle cx="350" cy="590" r="20"/><circle cx="400" cy="590" r="20"/><circle cx="450" cy="590" r="20"/>
+    <circle cx="1130" cy="575" r="32"/>
+  </g>
+  <rect x="310" y="134" width="866" height="487" fill="#000" opacity="0.35"/>
+  <!-- 게임 팝업: 가방 -->
+  <rect x="460" y="176" width="566" height="404" rx="12" fill="#f3e9d2" stroke="#8a6a3a" stroke-width="3"/>
+  <rect x="460" y="176" width="566" height="44" rx="12" fill="#8a6a3a"/>
+  <text x="743" y="205" font-size="18" fill="#fff" text-anchor="middle" font-weight="bold">가방</text>
+  <rect x="992" y="184" width="26" height="26" rx="4" fill="#5a4220"/>
+  <text x="1005" y="203" font-size="16" fill="#fff" text-anchor="middle">✕</text>
+  <rect x="482" y="232" width="110" height="34" rx="6" fill="#c9a96b"/>
+  <text x="537" y="254" font-size="14" text-anchor="middle" fill="#3a2a10">장비</text>
+  <rect x="602" y="232" width="110" height="34" rx="6" fill="#e2d2ab"/>
+  <text x="657" y="254" font-size="14" text-anchor="middle" fill="#3a2a10">소모품</text>
+  <g fill="#e2d2ab" stroke="#b8975c">
+    <rect x="482" y="282" width="70" height="70" rx="6"/><rect x="562" y="282" width="70" height="70" rx="6"/><rect x="642" y="282" width="70" height="70" rx="6"/><rect x="722" y="282" width="70" height="70" rx="6"/><rect x="802" y="282" width="70" height="70" rx="6"/><rect x="882" y="282" width="70" height="70" rx="6"/>
+    <rect x="482" y="362" width="70" height="70" rx="6"/><rect x="562" y="362" width="70" height="70" rx="6"/><rect x="642" y="362" width="70" height="70" rx="6"/><rect x="722" y="362" width="70" height="70" rx="6"/><rect x="802" y="362" width="70" height="70" rx="6"/><rect x="882" y="362" width="70" height="70" rx="6"/>
+    <rect x="482" y="442" width="70" height="70" rx="6"/><rect x="562" y="442" width="70" height="70" rx="6"/><rect x="642" y="442" width="70" height="70" rx="6"/><rect x="722" y="442" width="70" height="70" rx="6"/><rect x="802" y="442" width="70" height="70" rx="6"/><rect x="882" y="442" width="70" height="70" rx="6"/>
+  </g>
+
+  <!-- 기록 버튼 (빨간 원) -->
+  <circle cx="537" cy="249" r="17" fill="#e02020" stroke="#ffe600" stroke-width="3"/>
+  <text x="537" y="254" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+  <circle cx="657" cy="249" r="25" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <circle cx="657" cy="249" r="17" fill="#e02020" stroke="#ffe600" stroke-width="3"/>
+  <text x="657" y="254" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+  <!-- 닫기 위치 (파란 X) -->
+  <rect x="988" y="180" width="34" height="34" rx="4" fill="#2060e0" stroke="#fff" stroke-width="3"/>
+  <text x="1005" y="203" font-size="16" fill="#fff" text-anchor="middle" font-weight="bold">X</text>
+
+  <!-- 말풍선 설명 -->
+  <g font-size="13">
+    <rect x="690" y="530" width="300" height="40" rx="6" fill="#ffffff" opacity="0.95"/>
+    <text x="704" y="555" fill="#333"><tspan fill="#e02020" font-weight="bold">●</tspan> 기록 버튼   <tspan fill="#2060e0" font-weight="bold">■</tspan> 닫기 위치   ◌ 선택됨</text>
+  </g>
+
+  <!-- 하단 동작 버튼 -->
+  <g font-size="14" text-anchor="middle">
+    <rect x="310" y="636" width="120" height="36" rx="6" fill="#e02020"/>
+    <text x="370" y="659" fill="#fff" font-weight="bold">▶ 들어가기</text>
+    <rect x="440" y="636" width="120" height="36" rx="6" fill="#2060e0"/>
+    <text x="500" y="659" fill="#fff" font-weight="bold">✕ 닫기 (위로)</text>
+    <rect x="580" y="636" width="110" height="36" rx="6" fill="#fff" stroke="#c9ccd1"/>
+    <text x="635" y="659" fill="#333">다시 캡처</text>
+    <rect x="700" y="636" width="110" height="36" rx="6" fill="#fff" stroke="#c9ccd1"/>
+    <text x="755" y="659" fill="#333">이름 변경</text>
+    <rect x="820" y="636" width="90" height="36" rx="6" fill="#fff" stroke="#c9ccd1"/>
+    <text x="865" y="659" fill="#333">삭제</text>
+    <rect x="920" y="636" width="100" height="36" rx="6" fill="#fff" stroke="#c9ccd1"/>
+    <text x="970" y="659" fill="#333">되돌리기</text>
+  </g>
+  <text x="310" y="694" font-size="12" fill="#888">빨간 버튼 = 게임을 실제로 탭함 · 흰 버튼 = 도구 안에서만 동작</text>
+
+  <!-- 상태 바 -->
+  <rect x="10" y="704" width="1180" height="36" fill="#2b2f36"/>
+  <text x="26" y="727" font-size="13" fill="#d0d4da">빈 곳 클릭: 버튼 추가   ·   버튼 클릭: 선택   ·   버튼 더블클릭: 들어가기   ·   드래그: 위치 수정   ·   우클릭: 닫기 위치   ·   Delete: 삭제</text>
+  <path d="M10 740 h1180 v0 a10 10 0 0 1 -10 10 h-1160 a10 10 0 0 1 -10 -10 z" fill="#2b2f36"/>
+</svg>

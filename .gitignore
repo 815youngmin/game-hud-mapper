@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+
+# 기록한 게임 프로젝트와 확인용 캡처 (상용 게임 화면은 올리지 않음)
+projects/
+capture.png
+*.pptx
