@@ -2,6 +2,8 @@
 
 3단계: 창 틀, 프로젝트 새로 만들기/열기, 기기 선택, 메뉴 트리, 캡처 화면 표시, [기록 시작](메인 화면 캡처).
 4단계: 기록 버튼 추가·선택·드래그·삭제·이름, 우클릭 닫기 위치, 닫기 = 뒤로 키, 되돌리기. (게임은 누르지 않는다)
+5단계: 들어가기(더블클릭)·닫기 — 게임을 실제로 누르고 뎁스 이동, 처음 온 화면은 캡처 확인 창, [다시 캡처].
+게임을 누르는 것은 '들어가기'와 '닫기' 두 가지뿐이다 (기획서 §5.4).
 실행: python app.py
 """
 import shutil
@@ -18,7 +20,8 @@ from project import ROOT_ID, Project
 PROJECTS = Path(__file__).resolve().parent / "projects"
 BG = "#2b2f36"
 R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
-HELP = "빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 드래그: 위치 수정 · 우클릭: 닫기 위치 · Delete: 삭제 · Ctrl+Z: 되돌리기"
+HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
+        "우클릭: 닫기 위치 · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -32,6 +35,7 @@ class App:
         self.selected = None  # 선택한 기록 버튼의 id (지금 위치의 하위 화면)
         self.view = None  # 캔버스 안 캡처의 자리 (x, y, 폭, 높이). 비율 ↔ 픽셀 변환에 쓴다
         self.drag = None  # [id, 누른 x, 누른 y, 지금 x, 지금 y]
+        self.added = None  # 방금 클릭으로 만든 버튼의 id (빈 곳 더블클릭이 들어가기가 되지 않게)
         root.title("HUD_PPT")
         root.geometry("1280x800")
         root.minsize(900, 560)
@@ -56,7 +60,12 @@ class App:
         self.status.pack(side="bottom", fill="x")
         bar = ttk.Frame(root, padding=(10, 6, 10, 0))
         bar.pack(side="bottom", fill="x")
-        for text, cmd in [("이름 변경", self.rename), ("삭제", self.delete),
+        # 빨강·파랑 = 게임을 실제로 누름, 나머지 = 도구 안에서만
+        for text, cmd, color in [("▶ 들어가기", self.enter, "#e02020"), ("✕ 닫기 (위로)", self.close, "#2060e0")]:
+            tk.Button(bar, text=text, command=cmd, bg=color, fg="white", activebackground=color,
+                      activeforeground="white", relief="flat", padx=10,
+                      font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
+        for text, cmd in [("다시 캡처", self.recapture), ("이름 변경", self.rename), ("삭제", self.delete),
                           ("닫기 = 뒤로 키", self.close_back), ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
 
@@ -75,6 +84,7 @@ class App:
         self.canvas.bind("<B1-Motion>", self.on_motion)
         self.canvas.bind("<ButtonRelease-1>", self.on_release)
         self.canvas.bind("<Button-3>", self.on_right)
+        self.canvas.bind("<Double-Button-1>", self.on_double)
         body.add(self.canvas, weight=4)
         root.bind("<Delete>", lambda e: self.delete())
         root.bind("<Control-z>", lambda e: self.undo())
@@ -143,7 +153,7 @@ class App:
             messagebox.showwarning("캡처", "기기를 먼저 연결하세요.")
             return None
         self.root.config(cursor="watch")
-        self.root.update()
+        self.root.update_idletasks()  # 커서만 바꾼다. update() 는 쌓인 클릭까지 처리해 도중에 상태가 바뀐다
         try:
             image = self.device.capture()
         except device.DeviceError as e:
@@ -206,6 +216,7 @@ class App:
         hit = self.hit(e.x, e.y)
         if hit:  # 선택 + 드래그 준비
             self.selected = hit
+            self.added = None
             self.drag = [hit, e.x, e.y, e.x, e.y]
             self.draw()
             return
@@ -217,7 +228,7 @@ class App:
                 return
         r = self.to_ratio(e.x, e.y)
         if r:
-            new = self.edit(self.project.add, self.current, *r)
+            new = self.added = self.edit(self.project.add, self.current, *r)
             if new:
                 self.selected = new
                 self.draw()
@@ -295,6 +306,106 @@ class App:
         if not done:
             self.say("되돌릴 것이 없습니다.")
         self.refresh()
+
+    # ---- 들어가기·닫기 (게임을 실제로 누른다) ----
+
+    def on_double(self, e):
+        hit = self.hit(e.x, e.y) if self.view else None
+        # 첫 클릭이 이미 그 버튼을 선택했다. 빈 곳 더블클릭(첫 클릭이 방금 만든 버튼)은 게임을 누르지 않는다
+        if hit and hit != self.added:
+            self.enter()
+
+    def enter(self):
+        """선택한 기록 버튼 자리를 게임에서 누르고, 그 버튼의 화면으로 내려간다."""
+        if not self.selected:
+            self.say("들어갈 기록 버튼을 먼저 선택하세요.")
+            return
+        node = self.project.find(self.selected)
+        if not self.tap(lambda: self.device.tap(*node["tap"])):
+            return
+        self.current = node["id"]
+        self.refresh()
+        if not self.project.shot(node).exists():
+            self.confirm_capture(node)
+
+    def close(self):
+        """이 화면의 닫기(좌표 또는 뒤로 키)를 게임에서 누르고, 한 단계 위로 올라간다."""
+        if not self.project:
+            return
+        if self.current == ROOT_ID:
+            self.say("메인 화면에서는 닫을 수 없습니다.")
+            return
+        node = self.project.find(self.current)
+        close = node["close"]
+        if close is None:
+            self.say("닫기 위치가 없습니다. 우클릭으로 지정하거나 [닫기 = 뒤로 키]를 누르세요.")
+            return
+        if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close)):
+            return
+        self.current = self.project.parent(node)["id"]
+        self.refresh()
+
+    def tap(self, action):
+        """게임에 입력 하나를 보낸다. 실패하면 알리고 False (지금 위치는 그대로)."""
+        if not self.device:
+            messagebox.showwarning("기기", "기기를 먼저 연결하세요.")
+            return False
+        try:
+            action()
+        except device.DeviceError as e:
+            messagebox.showerror("기기", str(e))
+            return False
+        return True
+
+    def recapture(self):
+        if not self.project:
+            return
+        self.confirm_capture(self.project.find(self.current))
+
+    def confirm_capture(self, node):
+        """기기 화면을 미리 보여 주고 [캡처]하면 저장한다. 연출이 끝나지 않았으면 [다시 보기]."""
+        image = self.capture()
+        if image is None:
+            return
+        win = tk.Toplevel(self.root)
+        win.title("캡처 확인")
+        win.transient(self.root)
+        shown = {"image": image}
+        ttk.Label(win, padding=10, text=f"'{self.project.label(node)}' 화면을 이렇게 캡처할까요?\n"
+                  "화면이 아직 바뀌는 중이면 [다시 보기]를 누르세요.").pack()
+        preview = ttk.Label(win)
+        preview.pack(padx=10)
+
+        def show(im):
+            thumb = im.copy()
+            thumb.thumbnail((960, 540))
+            preview.photo = ImageTk.PhotoImage(thumb)
+            preview.config(image=preview.photo)
+
+        def again():
+            im = self.capture()
+            if im is not None:
+                shown["image"] = im
+                show(im)
+
+        def save():
+            try:
+                self.project.save_shot(node, shown["image"])
+            except OSError as e:
+                messagebox.showerror("캡처", f"캡처를 저장하지 못했습니다: {e}", parent=win)
+                return
+            win.destroy()
+            self.refresh()
+            self.say(f"'{self.project.label(node)}' 화면을 캡처했습니다.")
+
+        show(image)
+        buttons = ttk.Frame(win, padding=10)
+        buttons.pack()
+        ttk.Button(buttons, text="캡처", command=save).pack(side="left", padx=4)
+        ttk.Button(buttons, text="다시 보기", command=again).pack(side="left", padx=4)
+        ttk.Button(buttons, text="취소", command=win.destroy).pack(side="left", padx=4)
+        win.grab_set()  # 확인하는 동안 기록 창을 건드리지 못하게
+        win.wait_window()
 
     # ---- 화면 ----
 
