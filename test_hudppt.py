@@ -11,6 +11,12 @@ def labels(p):
     return [p.label(n) for n in p.nodes()]
 
 
+def doc(prs):
+    """설명용 장이 시작하는 번호 = 마지막 클릭용 장(빈 곳 클릭 넘김이 꺼진 장) 다음."""
+    from pptx.oxml.ns import qn
+    return 1 + max(i for i, s in enumerate(prs.slides) if s._element.find(qn("p:transition")) is not None)
+
+
 def raises(f, kind=ValueError):
     try:
         f()
@@ -127,10 +133,11 @@ def test_ppt(d):
         p.save_shot(n, Image.new("RGB", size, "gray"))
     prs = Presentation(str(write_pptx(p)))
     texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
-    assert len(prs.slides) == 2 + 3  # 표지, 목록, 항목 3장
-    assert "화면 3개" in texts[0][1] and "1-1 장비 탭" in texts[1][1]
-    assert texts[3][0] == "메인 › 1 가방 › 1-1 장비 탭" and "닫기: 뒤로 키" in texts[3][3]
-    assert "캡처 없음" in texts[3] and "X" in texts[2]  # b 캡처 없음, a 닫기 X
+    D = doc(prs)
+    assert len(prs.slides) == 2 + 4 + 3  # 표지, 목록, 클릭용 4장(메인+3), 설명용 3장
+    assert "화면 3개" in texts[0][1] and "1-1 장비 탭" in [t.strip() for t in texts[1]]
+    assert texts[D + 1][0] == "메인 › 1 가방 › 1-1 장비 탭" and "닫기: 뒤로 키" in texts[D + 1][3]
+    assert "캡처 없음" in texts[D + 1] and "X" in texts[D]  # b 캡처 없음, a 닫기 X
     for s in prs.slides:  # 그림·표시가 슬라이드 밖으로 나가지 않음
         for sh in s.shapes:
             assert 0 <= sh.left and sh.left + sh.width <= prs.slide_width and sh.top + sh.height <= prs.slide_height
@@ -148,12 +155,13 @@ def test_static_button(d):
     p.save_shot(p.find(a), Image.new("RGB", (900, 1600), "gray"))  # 세로 화면: 목록이 그림과 겹치지 않아야
     prs = Presentation(str(write_pptx(p)))
     texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
-    pic = [sh for sh in prs.slides[2].shapes if sh.shape_type == 13][-1]
-    note = [sh for sh in prs.slides[2].shapes if sh.has_text_frame and sh.text_frame.text.startswith("회색")][0]
+    D = doc(prs)
+    pic = [sh for sh in prs.slides[D].shapes if sh.shape_type == 13][-1]
+    note = [sh for sh in prs.slides[D].shapes if sh.has_text_frame and sh.text_frame.text.startswith("회색")][0]
     assert note.height > 0 and note.top >= pic.top + pic.height and note.top + note.height <= prs.slide_height
-    assert len(prs.slides) == 3 and "화면 1개" in texts[0][1]  # 표지, 목록, 가방 한 장
-    assert "1-1 정렬  (변화 없음)" in texts[1][1] and "2 자동 전투  (변화 없음)" in texts[1][1]
-    assert "회색 = 변화 없는 버튼: 1-1 정렬" in texts[2]
+    assert len(prs.slides) == 2 + 2 + 1 and "화면 1개" in texts[0][1]  # 표지, 목록, 클릭용(메인·가방), 가방 한 장
+    assert {"1-1 정렬  (변화 없음)", "2 자동 전투  (변화 없음)"} <= {t.strip() for t in texts[1]}
+    assert "회색 = 변화 없는 버튼: 1-1 정렬" in texts[D]
 
 
 def test_skip_button(d):
@@ -167,17 +175,18 @@ def test_skip_button(d):
     p.set_close(pop, [[0.6, 0.6]]), p.set_close(ok, "skip"), p.set_close(s, "none")
     prs = Presentation(str(write_pptx(p)))
     texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
-    assert len(prs.slides) == 2 + 2  # 표지, 목록, 구매 팝업, 정보 (확인·수량은 슬라이드 없음)
-    assert "1-1 확인  (누르지 않음)" in texts[1][1] and "1-3 수량  (변화 없음)" in texts[1][1]
-    assert "회색 = 변화 없는 버튼: 1-3 수량\n주황 = 누르지 않는 버튼: 1-1 확인" in texts[2]
+    assert len(prs.slides) == 2 + 3 + 2  # 표지, 목록, 클릭용 3장, 구매 팝업, 정보 (확인·수량은 장 없음)
+    assert {"1-1 확인  (누르지 않음)", "1-3 수량  (변화 없음)"} <= {t.strip() for t in texts[1]}
+    assert "회색 = 변화 없는 버튼: 1-3 수량\n주황 = 누르지 않는 버튼: 1-1 확인" in texts[doc(prs)]
     many = [p.add(ROOT_ID, 0.1 * i, 0.9) for i in range(1, 9)]  # 메인의 누르지 않는 버튼 8개
     for i, n in enumerate(many):
         p.rename(n, f"아주긴버튼이름{i}"), p.set_close(n, "skip")
     p.save_shot(p.find(pop), Image.new("RGB", (1080, 2400), "gray"))  # 아주 좁은 세로 화면
     prs = Presentation(str(write_pptx(p)))
     texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
-    assert any(t.startswith("주황 = 누르지 않는 버튼: 2 아주긴버튼이름0") and t.endswith("외 2개") for t in texts[2])
-    for sh in prs.slides[2].shapes:
+    D = doc(prs)
+    assert any(t.startswith("주황 = 누르지 않는 버튼: 2 아주긴버튼이름0") and t.endswith("외 2개") for t in texts[D])
+    for sh in prs.slides[D].shapes:
         assert sh.top + sh.height <= prs.slide_height and sh.left + sh.width <= prs.slide_width
 
 
@@ -190,7 +199,7 @@ def test_two_closes(d):
     a = p.add(ROOT_ID, 0.5, 0.5)
     p.set_close(a, [[0.9, 0.1], [0.5, 0.8]])  # X 와 [취소] 처럼 닫기 버튼이 둘
     prs = Presentation(str(write_pptx(p)))
-    texts = [sh.text_frame.text for sh in prs.slides[2].shapes if sh.has_text_frame]
+    texts = [sh.text_frame.text for sh in prs.slides[doc(prs)].shapes if sh.has_text_frame]
     assert "X1" in texts and "X2" in texts
     data = json.loads(p.file.read_text(encoding="utf-8"))  # 예전 파일: 닫기 좌표 하나 [x, y]
     data["root"]["children"][0]["close"] = [0.9, 0.1]
@@ -211,7 +220,7 @@ def test_home_close(d):
     raises(lambda: p.set_closes(ROOT_ID, None, [[0.5, 0.5]]))
     p.set_closes(b, [[0.9, 0.1]], [[0.95, 0.05]])
     prs = Presentation(str(write_pptx(p)))
-    texts = [sh.text_frame.text for sh in prs.slides[3].shapes if sh.has_text_frame]
+    texts = [sh.text_frame.text for sh in prs.slides[doc(prs) + 1].shapes if sh.has_text_frame]
     assert "X" in texts and "M" in texts and any("M = 메인으로" in t for t in texts)
 
 
@@ -226,6 +235,77 @@ def test_reorder(d):
     assert p.number(p.find(sub)) == "3-1"  # 아래 단계 번호도 따라감
     assert p.undo() and p.label(p.find(ids[10])) == "11 b11"
     raises(lambda: p.reorder(ROOT_ID, 0))
+
+
+def test_click_slides(d):
+    import json
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+    from ppt import write_pptx
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.5, 0.5)
+    b, k = p.add(a, 0.3, 0.3), p.add(a, 0.6, 0.6)
+    c = p.add(b, 0.999, 0.001)  # 가장자리 버튼
+    p.rename(a, "가방"), p.rename(b, "장비 탭"), p.rename(k, "구매"), p.rename(c, "강화")
+    p.set_close(k, "skip")
+    p.set_closes(a, [[0.9, 0.1]], [[0.95, 0.05]])
+    p.set_closes(b, [[0.001, 0.999]], [[0.95, 0.05]])  # 두 단계 아래: X = 가방, M = 메인
+    p.set_close(c, "back")
+    p.save_shot(p.root, Image.new("RGB", (1600, 900), "gray"))
+    p.save_shot(p.find(b), Image.new("RGB", (900, 1600), "gray"))  # 세로 화면
+    prs = Presentation(str(write_pptx(p)))
+    s = list(prs.slides)
+    tree, main, sa, sb, sc = s[1:6]  # 표지, 목록, 클릭용(메인·가방·장비 탭·강화), 설명용 3장
+    assert len(s) == 2 + 4 + 3 and doc(prs) == 6
+
+    def links(slide):
+        """[(도형 글, 이동할 장)] — 클릭 이동이 걸린 도형만."""
+        return [(sh.text_frame.text.strip() if sh.has_text_frame else "", sh.click_action.target_slide)
+                for sh in slide.shapes if sh.click_action.target_slide is not None]
+    assert links(tree) == [("메인", main), ("1 가방", sa), ("1-1 장비 탭", sb), ("1-1-1 강화", sc),
+                           ("1-2 구매  (누르지 않음)", sa)]
+    assert links(main) == [("트리", tree), ("", sa)]
+    corners = lambda back: [("트리", tree), ("⌂ 메인", main), ("◀ 뒤로", back)]
+    assert links(sa) == corners(main) + [("", sb), ("", main), ("", main)]  # 장비 탭, X, M (구매는 이동 없음)
+    assert links(sb) == corners(sa) + [("", sc), ("", sa), ("", main)]  # 강화, X = 가방, M = 메인
+    assert links(sc) == corners(sb)  # 뒤로 키 화면: 구석 버튼만
+    spots = [sh for sh in sa.shapes if sh.has_text_frame and sh.text_frame.text == "" and sh.shape_type == 1]
+    assert len(spots) == 4  # 장비 탭, 구매(주황, 이동 없음), X, M
+    for slide in s:
+        t = slide._element.find(qn("p:transition"))  # 빈 곳 클릭으로 넘어가지 않는 것은 클릭용 장만
+        assert (t is not None and t.get("advClick") == "0") == (slide in (main, sa, sb, sc))
+        for sh in slide.shapes:
+            assert 0 <= sh.left and sh.left + sh.width <= prs.slide_width
+            assert 0 <= sh.top and sh.top + sh.height <= prs.slide_height
+            # 누를 수 있는 도형은 완전 투명 채우기 (속까지 눌림). 구석 버튼은 원래 채워져 있음
+            if sh.click_action.target_slide is not None and sh.text_frame.text not in ("트리", "⌂ 메인", "◀ 뒤로"):
+                alpha = sh._element.spPr.find(qn("a:solidFill")).find(qn("a:srgbClr")).find(qn("a:alpha"))
+                assert alpha is not None and alpha.get("val") == "0"
+    # 손으로 고친 파일: 화면 아닌 버튼 아래에 화면이 있어도 PPT 는 만들어짐 (뒤로 = 더 위의 화면)
+    data = json.loads(p.file.read_text(encoding="utf-8"))
+    data["root"]["children"][0]["children"][1]["children"] = [
+        {"id": "zz", "name": "숨은 화면", "tap": [0.5, 0.5], "close": [[0.9, 0.1]], "children": []}]
+    p.file.write_text(json.dumps(data), encoding="utf-8")
+    prs = Presentation(str(write_pptx(Project(d))))
+    hidden = [sl for sl in prs.slides if any(sh.has_text_frame and sh.text_frame.text.endswith("숨은 화면")
+                                             for sh in sl.shapes)][1]  # [0] 은 목록
+    assert links(hidden)[2][1] == list(prs.slides)[3]  # ◀ 뒤로 = 가방
+
+
+def test_click_slides_many(d):
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    ids = [p.add(ROOT_ID, 0.05 * i, 0.5) for i in range(1, 21)]  # 목록 21줄 → 두 장
+    p.rename(ids[-1], "아주 긴 이름 " * 10)
+    prs = Presentation(str(write_pptx(p)))
+    s = list(prs.slides)
+    trees, main, last = s[1:3], s[3], s[3 + 20]
+    rows = [sh for sh in trees[1].shapes if sh.click_action.target_slide is not None]
+    assert len(rows) == 3 and rows[-1].click_action.target_slide == last  # 둘째 장 줄의 링크
+    assert rows[-1].text_frame.text.endswith("…") and not rows[-1].text_frame.word_wrap  # 긴 줄은 줄이고 한 줄로
+    tree_btn = [sh for sh in last.shapes if sh.has_text_frame and sh.text_frame.text == "트리"][0]
+    assert tree_btn.click_action.target_slide == trees[1]  # [트리] = 이 화면이 있는 목록 장
 
 if __name__ == "__main__":
     for name, f in list(globals().items()):
