@@ -3,7 +3,7 @@
   표지          프로젝트명, 빌드, 날짜, 화면 수, 작성자
   목록          메뉴 트리 (18줄마다 한 장)
   항목마다 한 장  제목 = 경로. 왼쪽 = 부모 화면 캡처 + 누른 자리(빨간 원),
-                오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 여럿이면 X1·X2, 뒤로 키면 글자)
+                오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 여럿이면 X1·X2, 뒤로 키면 글자, 메인으로 닫기는 초록 M)
   화면 아닌 버튼 (Q12 변화 없음, Q13 누르지 않음)  슬라이드 없이 부모 화면 슬라이드에 회색·주황 원 + 목록
 
 표시는 그림에 박지 않고 도형으로 올린다: PPT 에서 옮기거나 지울 수 있다.
@@ -32,7 +32,7 @@ COLW = (W - 2 * EDGE - GAP) / 2  # 한 칸(슬라이드 절반) 폭
 COL2 = EDGE + COLW + GAP  # 오른쪽 칸 시작
 LINES = 18  # 목록 한 장의 줄 수
 FONT = "맑은 고딕"
-RED, YELLOW, BLUE, WHITE, GRAY, DARK = "E02020", "FFE600", "2060E0", "FFFFFF", "999999", "222222"
+RED, YELLOW, BLUE, GREEN, WHITE, GRAY, DARK = "E02020", "FFE600", "2060E0", "20A040", "FFFFFF", "999999", "222222"
 KINDS = {"none": ("변화 없음", "회색 = 변화 없는 버튼", GRAY), "skip": ("누르지 않음", "주황 = 누르지 않는 버튼", "F08000")}
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 
@@ -140,13 +140,14 @@ def write_pptx(p, out=None):
         x, y, w, h = left = picture(slide, parent, EDGE, "① 진입 위치 (부모 화면)")
         mark(slide, MSO_SHAPE.OVAL, x + node["tap"][0] * w - DOT / 2, y + node["tap"][1] * h - DOT / 2,
              DOT, DOT, RED, YELLOW, p.number(node).split("-")[-1])
-        close = node["close"]
+        close, home = node["close"], node.get("home")
         caption = "② 열린 화면" + ("  ·  닫기: 뒤로 키" if close == "back" else
-                                  "  ·  파란 X = 닫기 위치" if close else "")
+                                  "  ·  X = 위로 닫기" if close else "") + ("  ·  M = 메인으로" if home else "")
         x, y, w, h = picture(slide, node, COL2, caption)
-        for i, (cx, cy) in enumerate(close if isinstance(close, list) else []):
-            mark(slide, MSO_SHAPE.RECTANGLE, x + cx * w - DOT / 2, y + cy * h - DOT / 2,
-                 DOT, DOT, BLUE, WHITE, "X" if len(close) == 1 else f"X{i + 1}", 10 if len(close) == 1 else 8)
+        for points, letter, color in [(close, "X", BLUE), (home, "M", GREEN)]:
+            for i, (cx, cy) in enumerate(points if isinstance(points, list) else []):
+                mark(slide, MSO_SHAPE.RECTANGLE, x + cx * w - DOT / 2, y + cy * h - DOT / 2, DOT, DOT, color, WHITE,
+                     letter if len(points) == 1 else f"{letter}{i + 1}", 10 if len(points) == 1 else 8)
         buttons(slide, node, x, y, w, h, COL2)
         if parent is p.root:  # 메인 화면은 슬라이드가 없으니 첫 단계 슬라이드 왼쪽에 그린다
             buttons(slide, parent, *left, EDGE)

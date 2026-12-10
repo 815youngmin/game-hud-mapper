@@ -24,11 +24,12 @@ from project import ROOT_ID, Project
 PROJECTS = Path(__file__).resolve().parent / "projects"
 BG = "#2b2f36"
 R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
+MARKS = {"close": ("X", "#2060e0"), "home": ("M", "#20a040")}  # 위로 닫기, 메인으로 닫기 (Q15)
 KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f08000")}  # 화면이 아닌 버튼 (Q12, Q13)
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 닫기 위치 추가 (X 위는 지우기) · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 닫기 위치 (위로·메인으로·지우기) · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -68,14 +69,15 @@ class App:
         self.status.pack(side="bottom", fill="x")
         bar = ttk.Frame(root, padding=(10, 6, 10, 0))
         bar.pack(side="bottom", fill="x")
-        # 빨강·파랑 = 게임을 실제로 누름, 나머지 = 도구 안에서만
-        for text, cmd, color in [("▶ 들어가기", self.enter, "#e02020"), ("✕ 닫기 (위로)", self.close, "#2060e0")]:
+        # 빨강·파랑·초록 = 게임을 실제로 누름, 나머지 = 도구 안에서만
+        for text, cmd, color in [("▶ 들어가기", self.enter, "#e02020"), ("✕ 닫기 (위로)", self.close, "#2060e0"),
+                                 ("⌂ 메인으로", self.go_main, "#20a040")]:
             tk.Button(bar, text=text, command=cmd, bg=color, fg="white", activebackground=color,
                       activeforeground="white", relief="flat", padx=10,
                       font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
         for text, cmd in [("다시 캡처", self.recapture), ("이름 변경", self.rename), ("삭제", self.delete),
                           ("닫기 = 뒤로 키", lambda: self.set_close("back")),
-                          ("닫기 지우기", lambda: self.set_close(None)), ("되돌리기", self.undo)]:
+                          ("닫기 지우기", lambda: self.set_close(None, clear_home=True)), ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
 
         # 왼쪽 트리 + 오른쪽 캡처 화면
@@ -105,6 +107,7 @@ class App:
         self.canvas.bind("<Button-3>", self.on_right)
         self.canvas.bind("<Double-Button-1>", self.on_double)
         body.add(self.canvas, weight=4)
+        self.menu = tk.Menu(root, tearoff=0)  # 우클릭 닫기 위치 메뉴
         root.bind("<Delete>", lambda e: self.delete())
         root.bind("<Control-z>", lambda e: self.undo())
         root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 else None)  # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
@@ -239,8 +242,8 @@ class App:
             self.drag = [hit, e.x, e.y, e.x, e.y]
             self.draw()
             return
-        if self.hit_close(e.x, e.y) is not None:  # 닫기 X 위: 버튼을 만들지 않는다
-            self.say("닫기 위치는 우클릭으로 지웁니다.")
+        if self.hit_close(e.x, e.y):  # 닫기 X·M 위: 버튼을 만들지 않는다
+            self.say("닫기 위치는 우클릭 메뉴로 바꾸거나 지웁니다.")
             return
         r = self.to_ratio(e.x, e.y)
         if r:
@@ -272,31 +275,49 @@ class App:
         self.edit(self.project.move, node_id, rx, ry)
 
     def hit_close(self, x, y):
-        """(x, y) 에 있는 이 화면 닫기 X 의 순번. 없으면 None."""
-        close = self.project.find(self.current)["close"]
-        points = list(enumerate(close)) if isinstance(close, list) else []
-        for i, (rx, ry) in reversed(points):  # 겹치면 위에 그린(번호 큰) 것
-            cx, cy = self.to_px(rx, ry)
-            if abs(x - cx) <= R + 4 and abs(y - cy) <= R + 4:
-                return i
+        """(x, y) 에 있는 이 화면 닫기 표시 → ("close" 위로 | "home" 메인으로, 순번). 없으면 None."""
+        node = self.project.find(self.current)
+        for field in ("home", "close"):  # 그리는 순서의 반대: 겹치면 위에 그린 것
+            points = node.get(field)
+            for i, (rx, ry) in reversed(list(enumerate(points)) if isinstance(points, list) else []):
+                cx, cy = self.to_px(rx, ry)
+                if abs(x - cx) <= R + 4 and abs(y - cy) <= R + 4:
+                    return field, i
         return None
 
     def on_right(self, e):
-        """우클릭: 이 화면에 닫기 위치를 더한다. 닫기 X 위를 우클릭하면 그 X 를 지운다."""
+        """우클릭: 닫기 위치 메뉴. 빈 곳이면 추가, 닫기 표시 위면 종류 바꾸기·지우기 (Q15)."""
         r = self.to_ratio(e.x, e.y)
-        i = self.hit_close(e.x, e.y) if self.view else None  # 가장자리 X 는 캡처 밖을 눌러도 지운다
-        if not r and i is None:
+        hit = self.hit_close(e.x, e.y) if self.view else None  # 가장자리 표시는 캡처 밖을 눌러도 잡는다
+        if not r and not hit:
             return
         if self.current == ROOT_ID:
             self.say("메인 화면에는 닫기 위치가 없습니다.")
             return
-        close = self.project.find(self.current)["close"]
-        close = list(close) if isinstance(close, list) else []  # 뒤로 키였으면 좌표로 바뀐다
-        if i is None:
-            close.append(list(r))
+        m, node_id = self.menu, self.current
+        m.delete(0, "end")
+        m.add_command(label="위로 닫기 (파란 X)", command=lambda: self.put_close(node_id, hit, r, "close"))
+        m.add_command(label="메인으로 닫기 (초록 M)", command=lambda: self.put_close(node_id, hit, r, "home"))
+        m.add_separator()
+        m.add_command(label="지우기", command=lambda: self.put_close(node_id, hit, r, None),
+                      state="normal" if hit else "disabled")
+        m.tk_popup(e.x_root, e.y_root)
+
+    def put_close(self, node_id, hit, r, field):
+        """메뉴 선택: hit 이 없으면 r 자리에 field 닫기를 더하고, 있으면 그 표시를 field 로 옮기거나(None 이면) 지운다."""
+        if node_id != self.current or (hit and hit[0] == field):  # 메뉴가 떠 있는 동안 화면이 바뀜 / 이미 그 종류
+            return
+        node = self.project.find(node_id)
+        # 뒤로 키였는데 위로 닫기 좌표를 더하면 좌표로 바뀐다
+        points = {f: [list(c) for c in node.get(f)] if isinstance(node.get(f), list) else [] for f in MARKS}
+        if hit:
+            point = points[hit[0]].pop(hit[1])
         else:
-            del close[i]
-        self.edit(self.project.set_close, self.current, close or None)
+            point = list(r)
+        if field:
+            points[field].append(point)
+        close = points["close"] or (node["close"] if node["close"] == "back" and field != "close" else None)
+        self.edit(self.project.set_closes, node["id"], close, points["home"] or None)
 
     def set_kind(self):
         """선택한 버튼 창의 종류 선택: 화면 열림 / 변화 없음 / 누르지 않음."""
@@ -327,18 +348,22 @@ class App:
         elif close == "skip":
             lines.append("들어가기: 게임을 누르지 않음")
         else:
+            home = len(node.get("home") or [])
             lines += ["닫기: " + ("뒤로 키" if close == "back" else f"X {len(close)}개" if close else "아직 없음")
+                      + (f" · 메인으로 M {home}개" if home else "")
                       + " · 캡처 " + ("있음" if p.shot(node).exists() else "없음"),
                       f'아래 단계 {len(node["children"])}개']
         self.info.config(text="\n".join(lines))
 
-    def set_close(self, close):
+    def set_close(self, close, clear_home=False):
+        """[닫기 = 뒤로 키]·[닫기 지우기]. 메인으로 닫기는 [닫기 지우기]만 지운다."""
         if not self.project:
             return
         if self.current == ROOT_ID:
             self.say("메인 화면에는 닫기 위치가 없습니다.")
             return
-        self.edit(self.project.set_close, self.current, close)
+        home = None if clear_home else self.project.find(self.current).get("home")
+        self.edit(self.project.set_closes, self.current, close, home)
 
     def rename(self):
         if not self.selected:
@@ -413,12 +438,28 @@ class App:
         node = self.project.find(self.current)
         close = node["close"]
         if not close:  # None, 또는 손으로 고친 파일의 []
-            self.say("닫기 위치가 없습니다. 우클릭으로 지정하거나 [닫기 = 뒤로 키]를 누르세요.")
+            self.say("위로 닫기 위치가 없습니다. 우클릭 → [위로 닫기]로 지정하거나 [닫기 = 뒤로 키]를 누르세요.")
             return
         # 닫기 X 가 여럿이면 첫 번째(X1)를 누른다
         if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close[0])):
             return
         self.current = self.project.parent(node)["id"]
+        self.refresh()
+
+    def go_main(self):
+        """이 화면의 메인으로 닫기(초록 M)를 게임에서 누르고, 메인 화면으로 바로 올라간다 (Q15)."""
+        if not self.project:
+            return
+        if self.current == ROOT_ID:
+            self.say("이미 메인 화면입니다.")
+            return
+        home = self.project.find(self.current).get("home")
+        if not home:
+            self.say("메인으로 닫기 위치가 없습니다. 우클릭 → [메인으로 닫기]로 지정하세요.")
+            return
+        if not self.tap(lambda: self.device.tap(*home[0])):
+            return
+        self.current = ROOT_ID
         self.refresh()
 
     def tap(self, action):
@@ -575,7 +616,7 @@ class App:
         self.draw_marks()
 
     def draw_marks(self):
-        """캡처 위에 기록 버튼(빨간 원, 하위 화면들)과 이 화면의 닫기 위치(파란 X)를 그린다."""
+        """캡처 위에 기록 버튼(빨간 원, 하위 화면들)과 이 화면의 닫기 위치(파란 X 위로, 초록 M 메인으로)를 그린다."""
         c, p = self.canvas, self.project
         node = p.find(self.current)
         for child in node["children"]:
@@ -587,14 +628,15 @@ class App:
             c.create_oval(x - R, y - R, x + R, y + R, fill=fill, outline="#ffe600", width=3, tags=tag)
             c.create_text(x, y, text=p.number(child).split("-")[-1], fill="white",
                           font=("Malgun Gothic", 10, "bold"), tags=tag)
-        close = node.get("close")
-        if isinstance(close, list):
-            for i, (rx, ry) in enumerate(close):
+        for field, (letter, color) in MARKS.items():
+            points = node.get(field)
+            for i, (rx, ry) in enumerate(points if isinstance(points, list) else []):
                 x, y = self.to_px(rx, ry)
-                c.create_rectangle(x - R, y - R, x + R, y + R, fill="#2060e0", outline="white", width=3)
-                c.create_text(x, y, text="X" if len(close) == 1 else f"X{i + 1}", fill="white",
-                              font=("Malgun Gothic", 11 if len(close) == 1 else 9, "bold"))
-        elif close == "back":
+                c.create_rectangle(x - R, y - R, x + R, y + R, fill=color, outline="white", width=3)
+                c.create_text(x, y, text=letter if len(points) == 1 else f"{letter}{i + 1}", fill="white",
+                              font=("Malgun Gothic", 11 if len(points) == 1 else 9, "bold"))
+        close = node.get("close")
+        if close == "back":
             x0, y0, w, _ = self.view
             t = c.create_text(x0 + w - 14, y0 + 14, text="닫기: 뒤로 키", anchor="ne", fill="white",
                               font=("Malgun Gothic", 11, "bold"))

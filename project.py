@@ -6,6 +6,7 @@
 
 노드: {"id", "name", "tap": [x, y], "close": [[x, y], ...] | "back" | "none" | "skip" | None, "children": [...]}
   닫기 좌표는 여러 개일 수 있다 (닫기 버튼이 둘인 화면). [닫기]는 첫 번째를 누른다.
+  "home": [[x, y], ...]  메인으로 바로 가는 닫기 (Q15, 없으면 null 또는 키 없음). [메인으로]는 첫 번째를 누른다.
   루트(메인 화면)는 tap 이 없고 close 는 항상 None.
   번호(1, 1-2…)는 저장하지 않고 트리 순서로 계산한다 → 지우면 뒤 번호가 저절로 당겨진다.
 
@@ -115,6 +116,12 @@ class Project:
         if node_id == ROOT_ID:
             raise ValueError("메인 화면에는 닫기 위치가 없습니다.")
         self._edit(node_id, lambda n: n.update(close=close))
+
+    def set_closes(self, node_id, close, home):
+        """위로 닫기(close)와 메인으로 닫기(home)를 한 번에: 둘 사이로 옮겨도 되돌리기 한 번."""
+        if node_id == ROOT_ID:
+            raise ValueError("메인 화면에는 닫기 위치가 없습니다.")
+        self._edit(node_id, lambda n: n.update(close=close, home=home))
 
     def delete(self, node_id):
         """node 와 그 아래를 트리에서 뺀다. 캡처 파일은 되돌리기를 위해 남기고, 프로젝트를 다시 열 때 정리한다."""

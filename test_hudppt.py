@@ -197,6 +197,23 @@ def test_two_closes(d):
     p.file.write_text(json.dumps(data), encoding="utf-8")
     assert Project(d).find(a)["close"] == [[0.9, 0.1]]
 
+
+def test_home_close(d):
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.5, 0.5)
+    b = p.add(a, 0.3, 0.3)
+    p.set_closes(b, "back", [[0.95, 0.05]])  # 뒤로 키로 위로, M 으로 메인으로
+    p.set_close(b, "back")  # 종류·뒤로 키 편집은 메인으로 닫기를 건드리지 않음
+    assert p.find(b)["home"] == [[0.95, 0.05]]
+    assert p.undo() and p.undo() and "home" not in p.find(b)
+    raises(lambda: p.set_closes(ROOT_ID, None, [[0.5, 0.5]]))
+    p.set_closes(b, [[0.9, 0.1]], [[0.95, 0.05]])
+    prs = Presentation(str(write_pptx(p)))
+    texts = [sh.text_frame.text for sh in prs.slides[3].shapes if sh.has_text_frame]
+    assert "X" in texts and "M" in texts and any("M = 메인으로" in t for t in texts)
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):
