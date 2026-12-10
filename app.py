@@ -29,7 +29,7 @@ KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f0
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 닫기 위치 (위로·메인으로·지우기) · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 닫기 위치 (위로·메인으로·지우기) · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -44,6 +44,7 @@ class App:
         self.view = None  # 캔버스 안 캡처의 자리 (x, y, 폭, 높이). 비율 ↔ 픽셀 변환에 쓴다
         self.drag = None  # [id, 누른 x, 누른 y, 지금 x, 지금 y]
         self.added = None  # 방금 클릭으로 만든 버튼의 id (빈 곳 더블클릭이 들어가기가 되지 않게)
+        self.closed = False  # 이 클릭이 X·M 으로 닫았음 (더블클릭의 두 번째가 위 화면 버튼을 누르지 않게)
         root.title("HUD_PPT")
         root.geometry("1280x800")
         root.minsize(900, 560)
@@ -234,6 +235,7 @@ class App:
         return None
 
     def on_press(self, e):
+        self.closed = False
         self.drag = None  # 놓친 버튼 떼기(대화 상자, 창 밖)로 남은 드래그를 버린다
         if not self.view:
             return
@@ -244,8 +246,14 @@ class App:
             self.drag = [hit, e.x, e.y, e.x, e.y]
             self.draw()
             return
-        if self.hit_close(e.x, e.y):  # 닫기 X·M 위: 버튼을 만들지 않는다
-            self.say("닫기 위치는 우클릭 메뉴로 바꾸거나 지웁니다.")
+        mark = self.hit_close(e.x, e.y)
+        if mark:  # 닫기 X·M: 게임에서 그 자리를 누르고 닫는다
+            field, i = mark
+            self.closed = True
+            if field == "close":
+                self.close(i)
+            else:
+                self.go_main(i)
             return
         r = self.to_ratio(e.x, e.y)
         if r:
@@ -435,7 +443,7 @@ class App:
     def on_double(self, e):
         hit = self.hit(e.x, e.y) if self.view else None
         # 첫 클릭이 이미 그 버튼을 선택했다. 빈 곳 더블클릭(첫 클릭이 방금 만든 버튼)은 게임을 누르지 않는다
-        if hit and hit != self.added:
+        if hit and hit != self.added and not self.closed:
             self.enter()
 
     def enter(self):
@@ -459,8 +467,9 @@ class App:
             time.sleep(WAIT)
             self.confirm_capture(node)
 
-    def close(self):
-        """이 화면의 닫기(좌표 또는 뒤로 키)를 게임에서 누르고, 한 단계 위로 올라간다."""
+    def close(self, i=0):
+        """이 화면의 닫기(좌표 또는 뒤로 키)를 게임에서 누르고, 한 단계 위로 올라간다.
+        i: 누를 X 의 순번 (캡처에서 클릭한 X. [닫기] 버튼은 X1)."""
         if not self.project:
             return
         if self.current == ROOT_ID:
@@ -471,14 +480,14 @@ class App:
         if not close:  # None, 또는 손으로 고친 파일의 []
             self.say("위로 닫기 위치가 없습니다. 우클릭 → [위로 닫기]로 지정하거나 [닫기 = 뒤로 키]를 누르세요.")
             return
-        # 닫기 X 가 여럿이면 첫 번째(X1)를 누른다
-        if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close[0])):
+        if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close[i])):
             return
         self.current = self.project.parent(node)["id"]
         self.refresh()
 
-    def go_main(self):
-        """이 화면의 메인으로 닫기(초록 M)를 게임에서 누르고, 메인 화면으로 바로 올라간다 (Q15)."""
+    def go_main(self, i=0):
+        """이 화면의 메인으로 닫기(초록 M)를 게임에서 누르고, 메인 화면으로 바로 올라간다 (Q15).
+        i: 누를 M 의 순번 (캡처에서 클릭한 M. [메인으로] 버튼은 M1)."""
         if not self.project:
             return
         if self.current == ROOT_ID:
@@ -488,7 +497,7 @@ class App:
         if not home:
             self.say("메인으로 닫기 위치가 없습니다. 우클릭 → [메인으로 닫기]로 지정하세요.")
             return
-        if not self.tap(lambda: self.device.tap(*home[0])):
+        if not self.tap(lambda: self.device.tap(*home[i])):
             return
         self.current = ROOT_ID
         self.refresh()
