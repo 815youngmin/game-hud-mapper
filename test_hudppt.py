@@ -156,6 +156,31 @@ def test_static_button(d):
     assert "회색 = 변화 없는 버튼: 1-1 정렬" in texts[2]
 
 
+def test_skip_button(d):
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    pop = p.add(ROOT_ID, 0.5, 0.5)
+    ok, no = p.add(pop, 0.4, 0.6), p.add(pop, 0.6, 0.6)
+    s = p.add(pop, 0.5, 0.2)
+    p.rename(pop, "구매 팝업"), p.rename(ok, "확인"), p.rename(no, "정보"), p.rename(s, "수량")
+    p.set_close(pop, [0.6, 0.6]), p.set_close(ok, "skip"), p.set_close(s, "none")
+    prs = Presentation(str(write_pptx(p)))
+    texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
+    assert len(prs.slides) == 2 + 2  # 표지, 목록, 구매 팝업, 정보 (확인·수량은 슬라이드 없음)
+    assert "1-1 확인  (누르지 않음)" in texts[1][1] and "1-3 수량  (변화 없음)" in texts[1][1]
+    assert "회색 = 변화 없는 버튼: 1-3 수량\n주황 = 누르지 않는 버튼: 1-1 확인" in texts[2]
+    many = [p.add(ROOT_ID, 0.1 * i, 0.9) for i in range(1, 9)]  # 메인의 누르지 않는 버튼 8개
+    for i, n in enumerate(many):
+        p.rename(n, f"아주긴버튼이름{i}"), p.set_close(n, "skip")
+    p.save_shot(p.find(pop), Image.new("RGB", (1080, 2400), "gray"))  # 아주 좁은 세로 화면
+    prs = Presentation(str(write_pptx(p)))
+    texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
+    assert any(t.startswith("주황 = 누르지 않는 버튼: 2 아주긴버튼이름0") and t.endswith("외 2개") for t in texts[2])
+    for sh in prs.slides[2].shapes:
+        assert sh.top + sh.height <= prs.slide_height and sh.left + sh.width <= prs.slide_width
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

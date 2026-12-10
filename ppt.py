@@ -4,7 +4,7 @@
   목록          메뉴 트리 (18줄마다 한 장)
   항목마다 한 장  제목 = 경로. 왼쪽 = 부모 화면 캡처 + 누른 자리(빨간 원),
                 오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 뒤로 키면 글자)
-  화면 변화 없는 버튼 (Q12)  슬라이드 없이 부모 화면 슬라이드에 회색 원 + 목록
+  화면 아닌 버튼 (Q12 변화 없음, Q13 누르지 않음)  슬라이드 없이 부모 화면 슬라이드에 회색·주황 원 + 목록
 
 표시는 그림에 박지 않고 도형으로 올린다: PPT 에서 옮기거나 지울 수 있다.
 사용: python ppt.py <프로젝트 폴더>   → <프로젝트 폴더>/hud.pptx
@@ -27,10 +27,14 @@ W, H = 13.333, 7.5  # 슬라이드 (인치, 16:9)
 EDGE, GAP, TOP = 0.3, 0.2, 1.6  # 가장자리, 그림 사이, 그림 시작 높이
 DOT = 0.34  # 표시 도형 크기
 PX = 1600  # 캡처를 긴 변 1600픽셀 JPEG 로 줄여 넣는다 (원본 PNG 는 장당 수 MB)
-NOTE = 0.45  # 그림 아래 글 한 줄 높이
+NOTE = 0.6  # 그림 아래 글 두 줄 높이
+COLW = (W - 2 * EDGE - GAP) / 2  # 한 칸(슬라이드 절반) 폭
+COL2 = EDGE + COLW + GAP  # 오른쪽 칸 시작
 LINES = 18  # 목록 한 장의 줄 수
 FONT = "맑은 고딕"
 RED, YELLOW, BLUE, WHITE, GRAY, DARK = "E02020", "FFE600", "2060E0", "FFFFFF", "999999", "222222"
+KINDS = {"none": ("변화 없음", "회색 = 변화 없는 버튼", GRAY), "skip": ("누르지 않음", "주황 = 누르지 않는 버튼", "F08000")}
+BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 
 
 def write_pptx(p, out=None):
@@ -90,13 +94,28 @@ def write_pptx(p, out=None):
         slide.shapes.add_picture(io.BytesIO(data), Inches(x), Inches(TOP), Inches(iw * k), Inches(ih * k))
         return x, TOP, iw * k, ih * k
 
+    def buttons(slide, owner, x, y, w, h, col):
+        """owner 화면의 '화면 아닌 버튼'(Q12·Q13)을 그림 위 원과, 그 칸 아래 범례로."""
+        notes = []
+        for kind, (_, legend, color) in KINDS.items():
+            group = [c for c in owner["children"] if c["close"] == kind]
+            for c in group:
+                mark(slide, MSO_SHAPE.OVAL, x + c["tap"][0] * w - DOT / 2, y + c["tap"][1] * h - DOT / 2,
+                     DOT, DOT, color, YELLOW, p.number(c).split("-")[-1])
+            if group:  # 칸 폭 한 줄(약 45자)에 들어가게 6개까지
+                names = ", ".join(p.label(c) for c in group[:6]) + (f" 외 {len(group) - 6}개" if len(group) > 6 else "")
+                notes.append(f"{legend}: {names}")
+        if notes:
+            text(slide, col, H - EDGE - NOTE, COLW, NOTE, "\n".join(notes), 11 if len("".join(notes)) < 80 else 9,
+                 color="555555")
+
     def new(title):
         slide = prs.slides.add_slide(blank)
         text(slide, EDGE, 0.3, W - 2 * EDGE, 0.7, title, 24 if len(title) <= 45 else 16, True)  # 긴 경로도 두 줄 안
         return slide
 
     nodes = p.nodes()
-    screens = [n for n in nodes[1:] if n["close"] != "none"]
+    screens = [n for n in nodes[1:] if n["close"] not in BUTTONS]
     d = p.data
 
     # 표지
@@ -107,7 +126,7 @@ def write_pptx(p, out=None):
     text(slide, 0, 3.8, W, 0.6, "  ·  ".join(s for s in info if s), 18, color="555555", align=PP_ALIGN.CENTER)
 
     # 목록
-    rows = ["    " * len(p.path(n)) + p.label(n) + ("  (변화 없음)" if n.get("close") == "none" else "")
+    rows = ["    " * len(p.path(n)) + p.label(n) + (f'  ({KINDS[n["close"]][0]})' if n.get("close") in BUTTONS else "")
             for n in nodes]
     pages = -(-len(rows) // LINES)
     for i in range(0, len(rows), LINES):
@@ -118,23 +137,19 @@ def write_pptx(p, out=None):
     for node in screens:
         parent = p.parent(node)
         slide = new(" › ".join(p.label(n) for n in [p.root] + p.path(node)))
-        x, y, w, h = picture(slide, parent, EDGE, "① 진입 위치 (부모 화면)")
+        x, y, w, h = left = picture(slide, parent, EDGE, "① 진입 위치 (부모 화면)")
         mark(slide, MSO_SHAPE.OVAL, x + node["tap"][0] * w - DOT / 2, y + node["tap"][1] * h - DOT / 2,
              DOT, DOT, RED, YELLOW, p.number(node).split("-")[-1])
         close = node["close"]
         caption = "② 열린 화면" + ("  ·  닫기: 뒤로 키" if close == "back" else
                                   "  ·  파란 X = 닫기 위치" if close else "")
-        x, y, w, h = picture(slide, node, EDGE + (W - 2 * EDGE - GAP) / 2 + GAP, caption)
+        x, y, w, h = picture(slide, node, COL2, caption)
         if isinstance(close, list):
             mark(slide, MSO_SHAPE.RECTANGLE, x + close[0] * w - DOT / 2, y + close[1] * h - DOT / 2,
                  DOT, DOT, BLUE, WHITE, "X")
-        static = [c for c in node["children"] if c["close"] == "none"]
-        for c in static:
-            mark(slide, MSO_SHAPE.OVAL, x + c["tap"][0] * w - DOT / 2, y + c["tap"][1] * h - DOT / 2,
-                 DOT, DOT, GRAY, YELLOW, p.number(c).split("-")[-1])
-        if static:
-            text(slide, x, H - EDGE - NOTE, w, NOTE,
-                 "회색 = 변화 없는 버튼: " + ", ".join(p.label(c) for c in static), 12, color="555555")
+        buttons(slide, node, x, y, w, h, COL2)
+        if parent is p.root:  # 메인 화면은 슬라이드가 없으니 첫 단계 슬라이드 왼쪽에 그린다
+            buttons(slide, parent, *left, EDGE)
 
     out = Path(out or p.dir / "hud.pptx")
     prs.save(str(out))

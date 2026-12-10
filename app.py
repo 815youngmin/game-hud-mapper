@@ -24,6 +24,8 @@ from project import ROOT_ID, Project
 PROJECTS = Path(__file__).resolve().parent / "projects"
 BG = "#2b2f36"
 R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
+KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f08000")}  # 화면이 아닌 버튼 (Q12, Q13)
+BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
         "우클릭: 닫기 위치 · Delete: 삭제 · Ctrl+Z: 되돌리기")
@@ -71,8 +73,7 @@ class App:
             tk.Button(bar, text=text, command=cmd, bg=color, fg="white", activebackground=color,
                       activeforeground="white", relief="flat", padx=10,
                       font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
-        for text, cmd in [("다시 캡처", self.recapture), ("변화 없음", self.toggle_static),
-                          ("이름 변경", self.rename), ("삭제", self.delete),
+        for text, cmd in [("다시 캡처", self.recapture), ("이름 변경", self.rename), ("삭제", self.delete),
                           ("닫기 = 뒤로 키", lambda: self.set_close("back")),
                           ("닫기 지우기", lambda: self.set_close(None)), ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
@@ -82,6 +83,16 @@ class App:
         body.pack(fill="both", expand=True)
         left = ttk.Frame(body, padding=(10, 0, 0, 10))
         ttk.Label(left, text="메뉴 트리", font=("Malgun Gothic", 11, "bold")).pack(anchor="w", pady=(0, 4))
+        # 선택한 버튼 창 (트리보다 먼저 붙여야 창이 작아져도 보인다)
+        box = ttk.LabelFrame(left, text="선택한 버튼", padding=8)
+        box.pack(side="bottom", fill="x", pady=(8, 0))
+        self.info = ttk.Label(box, justify="left")
+        self.info.pack(anchor="w")
+        self.kind = tk.StringVar()
+        self.radios = [ttk.Radiobutton(box, text=t, value=v, variable=self.kind, command=self.set_kind)
+                       for v, t in [("screen", "화면 열림"), ("none", "변화 없음"), ("skip", "누르지 않음")]]
+        for r in self.radios:
+            r.pack(side="left", padx=(0, 6), pady=(6, 0))
         self.tree = ttk.Treeview(left, show="tree", selectmode="browse")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.on_tree())
@@ -273,16 +284,39 @@ class App:
             return
         self.edit(self.project.set_close, self.current, list(r))
 
-    def toggle_static(self):
-        """선택한 버튼을 '화면 변화 없음'(Q12)으로 표시하거나 되돌린다."""
-        if not self.selected:
-            self.say("기록 버튼을 먼저 선택하세요.")
-            return
+    def set_kind(self):
+        """선택한 버튼 창의 종류 선택: 화면 열림 / 변화 없음 / 누르지 않음."""
         node = self.project.find(self.selected)
-        if node["children"]:
-            self.say("아래 단계가 있는 버튼은 '변화 없음'으로 바꿀 수 없습니다.")
+        kind = self.kind.get()
+        if kind != "screen" and node["children"]:
+            self.say("아래 단계가 있는 버튼은 화면 열림만 됩니다.")
+            self.show_info()
             return
-        self.edit(self.project.set_close, node["id"], None if node["close"] == "none" else "none")
+        if kind != (node["close"] if node["close"] in BUTTONS else "screen"):
+            self.edit(self.project.set_close, node["id"], None if kind == "screen" else kind)
+
+    def show_info(self):
+        """선택한 버튼 창을 채운다."""
+        p = self.project
+        node = p.find(self.selected) if p and self.selected else None
+        for r in self.radios:
+            r.state(["!disabled"] if node else ["disabled"])
+        if not node:
+            self.kind.set("")
+            self.info.config(text="없음\n빈 곳을 클릭하면 버튼이 생기고 선택됩니다.")
+            return
+        close = node["close"]
+        self.kind.set(close if close in BUTTONS else "screen")
+        lines = [p.label(node) if node["name"] else f"{p.label(node)} (이름 없음)"]
+        if close == "none":
+            lines.append("들어가기: 게임만 누르고 위치 그대로")
+        elif close == "skip":
+            lines.append("들어가기: 게임을 누르지 않음")
+        else:
+            lines += ["닫기: " + ("뒤로 키" if close == "back" else "좌표" if close else "아직 없음")
+                      + " · 캡처 " + ("있음" if p.shot(node).exists() else "없음"),
+                      f'아래 단계 {len(node["children"])}개']
+        self.info.config(text="\n".join(lines))
 
     def set_close(self, close):
         if not self.project:
@@ -340,6 +374,9 @@ class App:
             self.say("들어갈 기록 버튼을 먼저 선택하세요.")
             return
         node = self.project.find(self.selected)
+        if node["close"] == "skip":  # 누르면 실행되는 버튼 (Q13)
+            self.say(f"'{self.project.label(node)}' 는 누르지 않는 버튼입니다.")
+            return
         if not self.tap(lambda: self.device.tap(*node["tap"])):
             return
         if node["close"] == "none":  # 화면이 바뀌지 않는 버튼 (Q12): 위치 그대로
@@ -452,7 +489,7 @@ class App:
         sel = self.tree.selection()
         if sel and sel[0] != self.current:
             node = self.project.find(sel[0])
-            if node["close"] == "none":  # 화면이 아니라 버튼: 부모 화면에서 선택
+            if node["close"] in BUTTONS:  # 화면이 아니라 버튼: 부모 화면에서 선택
                 self.current, self.selected = self.project.parent(node)["id"], node["id"]
             else:
                 self.current = sel[0]
@@ -468,15 +505,15 @@ class App:
         p = self.project
         if p.find(self.current) is None:
             self.current = ROOT_ID
-        if p.find(self.current)["close"] == "none":  # 되돌리기로 지금 화면이 '변화 없음'이 됨
+        if p.find(self.current)["close"] in BUTTONS:  # 되돌리기로 지금 화면이 화면 아닌 버튼이 됨
             self.current = p.parent(p.find(self.current))["id"]
-            self.say("지금 화면이 '변화 없음' 버튼이 되어 위 화면으로 옮겼습니다. 게임이 그 화면에 있으면 게임에서 닫으세요.")
+            self.say("지금 화면이 화면 아닌 버튼이 되어 위 화면으로 옮겼습니다. 게임이 그 화면에 있으면 게임에서 닫으세요.")
         if self.selected not in [c["id"] for c in p.find(self.current)["children"]]:
             self.selected = None  # 지워졌거나 되돌려졌거나, 다른 화면으로 옮겨 감
         for n in p.nodes():
             text = ("▶ " if n["id"] == self.current else "") + (p.label(n) or "(이름 없음)")
-            if n.get("close") == "none":
-                text += "  (변화 없음)"
+            if n.get("close") in BUTTONS:
+                text += f'  ({KINDS[n["close"]][0]})'
             elif not p.shot(n).exists():
                 text += "  (캡처 없음)"
             parent = "" if n is p.root else p.parent(n)["id"]
@@ -488,6 +525,7 @@ class App:
 
     def draw(self):
         """지금 위치의 캡처를 캔버스 크기에 맞춰 비율을 지켜 그린다."""
+        self.show_info()
         c = self.canvas
         c.delete("all")
         self.view = None
@@ -530,7 +568,7 @@ class App:
             tag = "btn:" + child["id"]
             if child["id"] == self.selected:
                 c.create_oval(x - R - 7, y - R - 7, x + R + 7, y + R + 7, outline="white", width=2, dash=(5, 4), tags=tag)
-            fill = "#888888" if child["close"] == "none" else "#e02020"  # 회색 = 화면 변화 없음
+            fill = KINDS[child["close"]][1] if child["close"] in BUTTONS else "#e02020"
             c.create_oval(x - R, y - R, x + R, y + R, fill=fill, outline="#ffe600", width=3, tags=tag)
             c.create_text(x, y, text=p.number(child).split("-")[-1], fill="white",
                           font=("Malgun Gothic", 10, "bold"), tags=tag)
