@@ -29,7 +29,7 @@ KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f0
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 닫기 위치 (위로·메인으로·지우기) · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 버튼 만들기·닫기 위치·이름 변경·삭제 · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -76,7 +76,8 @@ class App:
             tk.Button(bar, text=text, command=cmd, bg=color, fg="white", activebackground=color,
                       activeforeground="white", relief="flat", padx=10,
                       font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
-        for text, cmd in [("다시 캡처", self.recapture), ("이름 변경", self.rename), ("삭제", self.delete),
+        # 이름 변경·삭제는 우클릭 메뉴(캡처의 버튼, 트리)로
+        for text, cmd in [("다시 캡처", self.recapture),
                           ("닫기 = 뒤로 키", lambda: self.set_close("back")),
                           ("닫기 지우기", lambda: self.set_close(None, clear_home=True)), ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
@@ -257,10 +258,17 @@ class App:
             return
         r = self.to_ratio(e.x, e.y)
         if r:
-            new = self.added = self.edit(self.project.add, self.current, *r)
-            if new:
-                self.selected = new
-                self.draw()
+            self.added = self.add_button(self.current, r)
+
+    def add_button(self, node_id, r):
+        """node_id 화면의 r 자리에 기록 버튼을 만들고 선택한다 → 새 id (빈 곳 클릭, 우클릭 [버튼 만들기])."""
+        if node_id != self.current:  # 메뉴가 떠 있는 동안 화면이 바뀜
+            return None
+        new = self.edit(self.project.add, node_id, *r)
+        if new:
+            self.selected = new
+            self.draw()
+        return new
 
     def on_motion(self, e):
         if self.drag:
@@ -296,21 +304,34 @@ class App:
         return None
 
     def on_right(self, e):
-        """우클릭: 닫기 위치 메뉴. 빈 곳이면 추가, 닫기 표시 위면 종류 바꾸기·지우기 (Q15)."""
-        r = self.to_ratio(e.x, e.y)
-        hit = self.hit_close(e.x, e.y) if self.view else None  # 가장자리 표시는 캡처 밖을 눌러도 잡는다
-        if not r and not hit:
+        """우클릭 메뉴. 기록 버튼 위 = 이름 변경·삭제, 닫기 표시 위 = 종류 바꾸기·지우기 (Q15),
+        빈 곳 = 버튼 만들기·위로 닫기·메인으로 닫기 (메인 화면은 닫기를 끔)."""
+        if not self.view:
             return
-        if self.current == ROOT_ID:
-            self.say("메인 화면에는 닫기 위치가 없습니다.")
+        r = self.to_ratio(e.x, e.y)
+        btn = self.hit(e.x, e.y)
+        hit = None if btn else self.hit_close(e.x, e.y)  # 가장자리 표시는 캡처 밖을 눌러도 잡는다
+        if not (r or btn or hit):
             return
         m, node_id = self.menu, self.current
         m.delete(0, "end")
-        m.add_command(label="위로 닫기 (파란 X)", command=lambda: self.put_close(node_id, hit, r, "close"))
-        m.add_command(label="메인으로 닫기 (초록 M)", command=lambda: self.put_close(node_id, hit, r, "home"))
-        m.add_separator()
-        m.add_command(label="지우기", command=lambda: self.put_close(node_id, hit, r, None),
-                      state="normal" if hit else "disabled")
+        if btn:
+            self.selected = btn  # 메뉴가 어느 버튼 것인지 보이게
+            self.draw()
+            m.add_command(label="이름 변경", command=lambda: self.rename(btn))
+            m.add_command(label="삭제", command=lambda: self.delete(btn))
+        else:
+            if not hit:
+                m.add_command(label="버튼 만들기", command=lambda: self.add_button(node_id, r))
+                m.add_separator()
+            state = "disabled" if node_id == ROOT_ID else "normal"
+            m.add_command(label="위로 닫기 (파란 X)", command=lambda: self.put_close(node_id, hit, r, "close"),
+                          state=state)
+            m.add_command(label="메인으로 닫기 (초록 M)", command=lambda: self.put_close(node_id, hit, r, "home"),
+                          state=state)
+            if hit:
+                m.add_separator()
+                m.add_command(label="지우기", command=lambda: self.put_close(node_id, hit, r, None))
         m.tk_popup(e.x_root, e.y_root)
 
     def put_close(self, node_id, hit, r, field):
