@@ -98,6 +98,7 @@ class App:
         self.tree = ttk.Treeview(left, show="tree", selectmode="browse")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.on_tree())
+        self.tree.bind("<Button-3>", self.on_tree_right)
         body.add(left, weight=1)
         self.canvas = tk.Canvas(body, bg=BG, highlightthickness=0)
         self.canvas.bind("<Configure>", lambda e: self.draw())
@@ -108,6 +109,7 @@ class App:
         self.canvas.bind("<Double-Button-1>", self.on_double)
         body.add(self.canvas, weight=4)
         self.menu = tk.Menu(root, tearoff=0)  # 우클릭 닫기 위치 메뉴
+        self.tree_menu = tk.Menu(root, tearoff=0)  # 트리 우클릭: 이름 변경·삭제
         root.bind("<Delete>", lambda e: self.delete())
         root.bind("<Control-z>", lambda e: self.undo())
         root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 else None)  # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
@@ -365,27 +367,56 @@ class App:
         home = None if clear_home else self.project.find(self.current).get("home")
         self.edit(self.project.set_closes, self.current, close, home)
 
-    def rename(self):
-        if not self.selected:
+    def on_tree_right(self, e):
+        """트리 우클릭: 그 항목의 [이름 변경]·[삭제] 메뉴. 지금 위치는 옮기지 않는다."""
+        node_id = self.tree.identify_row(e.y)
+        if not node_id:
+            return
+        m = self.tree_menu
+        m.delete(0, "end")
+        m.add_command(label="이름 변경", command=lambda: self.rename(node_id))
+        m.add_command(label="삭제", command=lambda: self.delete(node_id),
+                      state="disabled" if node_id == ROOT_ID else "normal")
+        m.tk_popup(e.x_root, e.y_root)
+
+    def rename(self, node_id=None):
+        """node_id(트리 메뉴) 또는 선택한 기록 버튼의 이름을 바꾼다."""
+        node_id = node_id or self.selected
+        if not node_id:
             self.say("이름을 바꿀 기록 버튼을 먼저 선택하세요.")
             return
-        node = self.project.find(self.selected)
+        node = self.project.find(node_id)
+        if not node:  # 메뉴가 떠 있는 동안 지워지거나 되돌려짐
+            return
         name = simpledialog.askstring("이름 변경", f"{self.project.label(node)} 의 이름",
                                       initialvalue=node["name"], parent=self.root)
         if name is not None:
-            self.edit(self.project.rename, self.selected, name)
+            self.edit(self.project.rename, node_id, name)
 
-    def delete(self):
-        if not self.selected:
+    def delete(self, node_id=None):
+        """node_id(트리 메뉴) 또는 선택한 기록 버튼을 아래 단계와 함께 지운다."""
+        node_id = node_id or self.selected
+        if not node_id:
             self.say("지울 기록 버튼을 먼저 선택하세요.")
             return
-        node = self.project.find(self.selected)
-        below = len([n for n in self.project.nodes() if node in self.project.path(n)]) - 1
-        msg = f"{self.project.label(node) or '이 버튼'} 을(를) 지울까요?"
+        p = self.project
+        node = p.find(node_id)
+        if not node:
+            return
+        below = len([n for n in p.nodes() if node in p.path(n)]) - 1
+        inside = node in p.path(p.find(self.current))  # 트리 메뉴로 지금 화면이나 그 위를 지움
+        parent_id = p.parent(node)["id"]
+        msg = f"{p.label(node) or '이 버튼'} 을(를) 지울까요?"
         if below:
             msg += f"\n아래 단계 {below}개도 함께 지워집니다. (되돌리기로 복구 가능)"
+        if inside:
+            msg += "\n지금 위치가 이 안에 있어서 위 화면으로 옮깁니다."
         if messagebox.askyesno("삭제", msg):
-            self.edit(self.project.delete, self.selected)
+            self.edit(p.delete, node_id)
+            if inside and p.find(node_id) is None:
+                self.current = parent_id
+                self.refresh()
+                self.say(f"'{p.label(p.find(parent_id))}' 화면으로 옮겼습니다. 게임도 그 화면으로 돌려 두세요.")
 
     def undo(self):
         if not self.project:
