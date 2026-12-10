@@ -136,6 +136,26 @@ def test_ppt(d):
             assert 0 <= sh.left and sh.left + sh.width <= prs.slide_width and sh.top + sh.height <= prs.slide_height
 
 
+def test_static_button(d):
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.5, 0.5)
+    s1 = p.add(a, 0.3, 0.3)
+    s2 = p.add(ROOT_ID, 0.1, 0.1)
+    p.rename(a, "가방"), p.rename(s1, "정렬"), p.rename(s2, "자동 전투")
+    p.set_close(s1, "none"), p.set_close(s2, "none")
+    p.save_shot(p.find(a), Image.new("RGB", (900, 1600), "gray"))  # 세로 화면: 목록이 그림과 겹치지 않아야
+    prs = Presentation(str(write_pptx(p)))
+    texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
+    pic = [sh for sh in prs.slides[2].shapes if sh.shape_type == 13][-1]
+    note = [sh for sh in prs.slides[2].shapes if sh.has_text_frame and sh.text_frame.text.startswith("회색")][0]
+    assert note.height > 0 and note.top >= pic.top + pic.height and note.top + note.height <= prs.slide_height
+    assert len(prs.slides) == 3 and "화면 1개" in texts[0][1]  # 표지, 목록, 가방 한 장
+    assert "1-1 정렬  (변화 없음)" in texts[1][1] and "2 자동 전투  (변화 없음)" in texts[1][1]
+    assert "회색 = 변화 없는 버튼: 1-1 정렬" in texts[2]
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

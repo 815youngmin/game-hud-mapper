@@ -71,7 +71,8 @@ class App:
             tk.Button(bar, text=text, command=cmd, bg=color, fg="white", activebackground=color,
                       activeforeground="white", relief="flat", padx=10,
                       font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
-        for text, cmd in [("다시 캡처", self.recapture), ("이름 변경", self.rename), ("삭제", self.delete),
+        for text, cmd in [("다시 캡처", self.recapture), ("변화 없음", self.toggle_static),
+                          ("이름 변경", self.rename), ("삭제", self.delete),
                           ("닫기 = 뒤로 키", lambda: self.set_close("back")),
                           ("닫기 지우기", lambda: self.set_close(None)), ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
@@ -272,6 +273,17 @@ class App:
             return
         self.edit(self.project.set_close, self.current, list(r))
 
+    def toggle_static(self):
+        """선택한 버튼을 '화면 변화 없음'(Q12)으로 표시하거나 되돌린다."""
+        if not self.selected:
+            self.say("기록 버튼을 먼저 선택하세요.")
+            return
+        node = self.project.find(self.selected)
+        if node["children"]:
+            self.say("아래 단계가 있는 버튼은 '변화 없음'으로 바꿀 수 없습니다.")
+            return
+        self.edit(self.project.set_close, node["id"], None if node["close"] == "none" else "none")
+
     def set_close(self, close):
         if not self.project:
             return
@@ -329,6 +341,9 @@ class App:
             return
         node = self.project.find(self.selected)
         if not self.tap(lambda: self.device.tap(*node["tap"])):
+            return
+        if node["close"] == "none":  # 화면이 바뀌지 않는 버튼 (Q12): 위치 그대로
+            self.say(f"'{self.project.label(node)}' 를 눌렀습니다 (화면 변화 없음).")
             return
         self.current = node["id"]
         self.refresh()
@@ -436,7 +451,11 @@ class App:
         """트리 항목 클릭: 지금 위치를 그 화면으로 옮긴다 (게임은 누르지 않음, Q10)."""
         sel = self.tree.selection()
         if sel and sel[0] != self.current:
-            self.current = sel[0]
+            node = self.project.find(sel[0])
+            if node["close"] == "none":  # 화면이 아니라 버튼: 부모 화면에서 선택
+                self.current, self.selected = self.project.parent(node)["id"], node["id"]
+            else:
+                self.current = sel[0]
             self.refresh()
 
     def refresh(self):
@@ -449,11 +468,16 @@ class App:
         p = self.project
         if p.find(self.current) is None:
             self.current = ROOT_ID
+        if p.find(self.current)["close"] == "none":  # 되돌리기로 지금 화면이 '변화 없음'이 됨
+            self.current = p.parent(p.find(self.current))["id"]
+            self.say("지금 화면이 '변화 없음' 버튼이 되어 위 화면으로 옮겼습니다. 게임이 그 화면에 있으면 게임에서 닫으세요.")
         if self.selected not in [c["id"] for c in p.find(self.current)["children"]]:
             self.selected = None  # 지워졌거나 되돌려졌거나, 다른 화면으로 옮겨 감
         for n in p.nodes():
             text = ("▶ " if n["id"] == self.current else "") + (p.label(n) or "(이름 없음)")
-            if not p.shot(n).exists():
+            if n.get("close") == "none":
+                text += "  (변화 없음)"
+            elif not p.shot(n).exists():
                 text += "  (캡처 없음)"
             parent = "" if n is p.root else p.parent(n)["id"]
             self.tree.insert(parent, "end", iid=n["id"], text=text, open=True)
@@ -506,7 +530,8 @@ class App:
             tag = "btn:" + child["id"]
             if child["id"] == self.selected:
                 c.create_oval(x - R - 7, y - R - 7, x + R + 7, y + R + 7, outline="white", width=2, dash=(5, 4), tags=tag)
-            c.create_oval(x - R, y - R, x + R, y + R, fill="#e02020", outline="#ffe600", width=3, tags=tag)
+            fill = "#888888" if child["close"] == "none" else "#e02020"  # 회색 = 화면 변화 없음
+            c.create_oval(x - R, y - R, x + R, y + R, fill=fill, outline="#ffe600", width=3, tags=tag)
             c.create_text(x, y, text=p.number(child).split("-")[-1], fill="white",
                           font=("Malgun Gothic", 10, "bold"), tags=tag)
         close = node.get("close")

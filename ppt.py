@@ -4,6 +4,7 @@
   목록          메뉴 트리 (18줄마다 한 장)
   항목마다 한 장  제목 = 경로. 왼쪽 = 부모 화면 캡처 + 누른 자리(빨간 원),
                 오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 뒤로 키면 글자)
+  화면 변화 없는 버튼 (Q12)  슬라이드 없이 부모 화면 슬라이드에 회색 원 + 목록
 
 표시는 그림에 박지 않고 도형으로 올린다: PPT 에서 옮기거나 지울 수 있다.
 사용: python ppt.py <프로젝트 폴더>   → <프로젝트 폴더>/hud.pptx
@@ -26,6 +27,7 @@ W, H = 13.333, 7.5  # 슬라이드 (인치, 16:9)
 EDGE, GAP, TOP = 0.3, 0.2, 1.6  # 가장자리, 그림 사이, 그림 시작 높이
 DOT = 0.34  # 표시 도형 크기
 PX = 1600  # 캡처를 긴 변 1600픽셀 JPEG 로 줄여 넣는다 (원본 PNG 는 장당 수 MB)
+NOTE = 0.45  # 그림 아래 글 한 줄 높이
 LINES = 18  # 목록 한 장의 줄 수
 FONT = "맑은 고딕"
 RED, YELLOW, BLUE, WHITE, GRAY, DARK = "E02020", "FFE600", "2060E0", "FFFFFF", "999999", "222222"
@@ -67,7 +69,7 @@ def write_pptx(p, out=None):
 
     def picture(slide, node, x, caption):
         """x 에서 시작하는 칸(슬라이드 절반)에 설명과 node 의 캡처를 넣는다 → 그림 자리 (x, y, 폭, 높이)."""
-        w, h = (W - 2 * EDGE - GAP) / 2, H - TOP - EDGE
+        w, h = (W - 2 * EDGE - GAP) / 2, H - TOP - EDGE - NOTE  # 아래에 변화 없는 버튼 목록 자리
         text(slide, x, TOP - 0.45, w, 0.4, caption, 14, True)
         if node["id"] not in jpegs:
             try:
@@ -94,24 +96,26 @@ def write_pptx(p, out=None):
         return slide
 
     nodes = p.nodes()
+    screens = [n for n in nodes[1:] if n["close"] != "none"]
     d = p.data
 
     # 표지
     slide = prs.slides.add_slide(blank)
     text(slide, 0, 2.3, W, 1.2, f'{d["name"]} HUD 메뉴 구조', 40, True, align=PP_ALIGN.CENTER)
     info = [f'빌드 {d["build"]}' if d.get("build") else "", f"{datetime.now():%Y-%m-%d}",
-            f"화면 {len(nodes) - 1}개", f'작성 {d["author"]}' if d.get("author") else ""]
+            f"화면 {len(screens)}개", f'작성 {d["author"]}' if d.get("author") else ""]
     text(slide, 0, 3.8, W, 0.6, "  ·  ".join(s for s in info if s), 18, color="555555", align=PP_ALIGN.CENTER)
 
     # 목록
-    rows = ["    " * len(p.path(n)) + p.label(n) for n in nodes]
+    rows = ["    " * len(p.path(n)) + p.label(n) + ("  (변화 없음)" if n.get("close") == "none" else "")
+            for n in nodes]
     pages = -(-len(rows) // LINES)
     for i in range(0, len(rows), LINES):
         slide = new("메뉴 트리" + (f" ({i // LINES + 1}/{pages})" if pages > 1 else ""))
         text(slide, EDGE, 1.2, W - 2 * EDGE, H - 1.2 - EDGE, "\n".join(rows[i:i + LINES]), 16)
 
     # 항목마다 한 장
-    for node in nodes[1:]:
+    for node in screens:
         parent = p.parent(node)
         slide = new(" › ".join(p.label(n) for n in [p.root] + p.path(node)))
         x, y, w, h = picture(slide, parent, EDGE, "① 진입 위치 (부모 화면)")
@@ -124,6 +128,13 @@ def write_pptx(p, out=None):
         if isinstance(close, list):
             mark(slide, MSO_SHAPE.RECTANGLE, x + close[0] * w - DOT / 2, y + close[1] * h - DOT / 2,
                  DOT, DOT, BLUE, WHITE, "X")
+        static = [c for c in node["children"] if c["close"] == "none"]
+        for c in static:
+            mark(slide, MSO_SHAPE.OVAL, x + c["tap"][0] * w - DOT / 2, y + c["tap"][1] * h - DOT / 2,
+                 DOT, DOT, GRAY, YELLOW, p.number(c).split("-")[-1])
+        if static:
+            text(slide, x, H - EDGE - NOTE, w, NOTE,
+                 "회색 = 변화 없는 버튼: " + ", ".join(p.label(c) for c in static), 12, color="555555")
 
     out = Path(out or p.dir / "hud.pptx")
     prs.save(str(out))
