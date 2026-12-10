@@ -4,62 +4,107 @@ from pathlib import Path
 
 from PIL import Image
 
-from project import Project
+from project import ROOT_ID, Project
 
 
 def labels(p):
     return [p.label(n) for n in p.nodes()]
 
 
+def raises(f, kind=ValueError):
+    try:
+        f()
+    except kind:
+        return True
+    raise AssertionError(f"{kind.__name__} 가 나지 않음")
+
+
 def test_numbering_and_delete(d):
     p = Project(d)
-    bag = p.add(p.root, 0.9, 0.1)
-    shop = p.add(p.root, 0.8, 0.1)
+    bag = p.add(ROOT_ID, 0.9, 0.1)
+    shop = p.add(ROOT_ID, 0.8, 0.1)
     tab = p.add(bag, 0.3, 0.2)
     p.rename(bag, "가방")
     p.rename(shop, "상점")
     p.rename(tab, "장비 탭")
     assert labels(p) == ["메인", "1 가방", "1-1 장비 탭", "2 상점"], labels(p)
-    assert p.path(tab) == [bag, tab] and p.parent(tab) is bag
+    assert [n["id"] for n in p.path(p.find(tab))] == [bag, tab]
 
-    p.save_shot(bag, Image.new("RGB", (16, 9)))
-    p.save_shot(tab, Image.new("RGB", (16, 9)))
+    p.save_shot(p.find(bag), Image.new("RGB", (16, 9)))
+    p.save_shot(p.find(tab), Image.new("RGB", (16, 9)))
+    bag_shot, tab_shot = p.shot(p.find(bag)), p.shot(p.find(tab))
     p.delete(bag)
     assert labels(p) == ["메인", "1 상점"], labels(p)  # 뒤 번호가 당겨짐
-    assert p.shot(bag).exists()  # 되돌리기를 위해 아직 남아 있음
+    assert bag_shot.exists()  # 되돌리기를 위해 아직 남아 있음
 
     assert p.undo()
     assert labels(p) == ["메인", "1 가방", "1-1 장비 탭", "2 상점"], labels(p)
-    assert p.find(bag["id"])["children"][0]["id"] == tab["id"]  # id 그대로 → 캡처도 그대로 연결
+    assert p.find(bag)["children"][0]["id"] == tab  # id 그대로 → 캡처도 그대로 연결
 
-    p.delete(p.find(bag["id"]))
+    p.delete(bag)
     Project(d)  # 다시 열면 트리에 없는 캡처를 정리
-    assert not p.shot(bag).exists() and not p.shot(tab).exists()
+    assert not bag_shot.exists() and not tab_shot.exists()
 
 
 def test_edit_undo(d):
     p = Project(d)
-    n = p.add(p.root, 0.5, 0.5)
+    n = p.add(ROOT_ID, 0.5, 0.5)
     p.move(n, 0.6, 0.4)
     p.set_close(n, [0.95, 0.05])
     p.set_close(n, "back")
-    assert n["tap"] == [0.6, 0.4] and n["close"] == "back"
-    assert p.undo() and p.find(n["id"])["close"] == [0.95, 0.05]
-    assert p.undo() and p.find(n["id"])["close"] is None
-    assert p.undo() and p.find(n["id"])["tap"] == [0.5, 0.5]
+    assert p.find(n)["tap"] == [0.6, 0.4] and p.find(n)["close"] == "back"
+    assert p.undo() and p.find(n)["close"] == [0.95, 0.05]
+    assert p.undo() and p.find(n)["close"] is None
+    assert p.undo() and p.find(n)["tap"] == [0.5, 0.5]
     assert p.undo() and p.root["children"] == []
     assert not p.undo()  # 더 되돌릴 것 없음
-    for bad in (lambda: p.set_close(p.root, "back"), lambda: p.delete(p.root)):
-        try:
-            bad()
-            raise AssertionError("메인 화면 편집이 막히지 않음")
-        except ValueError:
-            pass
+    raises(lambda: p.set_close(ROOT_ID, "back"))
+    raises(lambda: p.delete(ROOT_ID))
+
+
+def test_stale_node(d):
+    """리뷰 2·3: 지워지거나 되돌려진 화면은 멈추거나 조용히 무시되지 않고 오류가 난다."""
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.1, 0.1)
+    old = p.find(a)
+    p.delete(a)
+    raises(lambda: p.label(old))  # 예전엔 무한 루프
+    p.undo()
+    p.undo()  # 추가까지 되돌림
+    raises(lambda: p.rename(a, "B"))  # 예전엔 옛 dict 를 고치고 저장한 척
+    assert len(p.history) == 0
+
+
+def test_save_failure_rolls_back(d):
+    """리뷰 4: 저장에 실패하면 메모리도 바꾸기 전으로."""
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.1, 0.1)
+
+    def fail():
+        raise PermissionError("잠김")
+    p.save = fail
+    raises(lambda: p.rename(a, "X"), OSError)
+    assert p.find(a)["name"] == "" and len(p.history) == 1
+    raises(p.undo, OSError)
+    assert p.find(a) is not None and len(p.history) == 1
+
+
+def test_open_folder_safely(d):
+    """리뷰 1·6: project.json 이 없는 폴더의 캡처는 지우지 않고, 깨진 파일은 덮어쓰지 않는다."""
+    shot = d / "shots" / "abcd1234.png"
+    shot.parent.mkdir(parents=True)
+    Image.new("RGB", (16, 9)).save(shot)
+    Project(d)
+    assert shot.exists()
+
+    (d / "project.json").write_text("{깨짐", encoding="utf-8")
+    raises(lambda: Project(d))
+    assert (d / "project.json").read_text(encoding="utf-8") == "{깨짐"
 
 
 def test_autosave(d):
     p = Project(d)
-    n = p.add(p.root, 0.1, 0.2)
+    n = p.add(ROOT_ID, 0.1, 0.2)
     p.rename(n, "  설정 ")
     p.set_close(n, [0.9, 0.1])
     q = Project(d)  # 저장 버튼 없이 다시 열기

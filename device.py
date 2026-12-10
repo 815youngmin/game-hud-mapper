@@ -28,9 +28,12 @@ def adb(*args, serial=None, timeout=15):
         raise DeviceError("adb 를 찾을 수 없습니다. Android SDK Platform-Tools 를 설치하고 PATH 에 추가하세요.")
     cmd = [exe] + (["-s", serial] if serial else []) + list(args)
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        # stdin 을 막는다: 콘솔 없는 exe 에서 물려받은 stdin 때문에 실행이 실패하는 경우가 있다
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise DeviceError(f"adb 응답 없음 ({timeout}초): {' '.join(args)}")
+    except OSError as e:
+        raise DeviceError(f"adb 를 실행할 수 없습니다: {e}")
     if r.returncode:
         raise DeviceError(r.stderr.decode(errors="replace").strip() or f"adb 실패: {' '.join(args)}")
     return r.stdout

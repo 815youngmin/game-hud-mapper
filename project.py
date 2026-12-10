@@ -9,6 +9,8 @@
   번호(1, 1-2…)는 저장하지 않고 트리 순서로 계산한다 → 지우면 뒤 번호가 저절로 당겨진다.
 
 UI 는 노드 dict 대신 id 를 들고 있어야 한다: 되돌리기는 트리 전체를 바꿔 끼운다.
+편집 메서드는 id 를 받고, 읽기 메서드(label, path…)는 find() 로 얻은 dict 를 받는다.
+저장 실패(OSError)와 잘못된 대상(ValueError)은 UI 가 받아서 알린다.
 """
 import copy
 import json
@@ -25,12 +27,15 @@ class Project:
         self.file = self.dir / "project.json"
         self.history = []  # 편집 직전의 루트 사본들 (되돌리기용)
         if self.file.exists():
-            self.data = json.loads(self.file.read_text(encoding="utf-8"))
+            try:
+                self.data = json.loads(self.file.read_text(encoding="utf-8"))
+            except ValueError as e:  # 덮어쓰지 않는다: 사람이 고칠 수 있게 그대로 둔다
+                raise ValueError(f"project.json 을 읽을 수 없습니다 (파일이 깨졌을 수 있음): {e}")
+            self._clean_shots()  # 트리를 읽었을 때만: project.json 이 없는 폴더의 캡처를 지우지 않게
         else:
             self.data = {"name": self.dir.name, "build": "", "author": "",
                          "root": {"id": ROOT_ID, "name": "메인", "close": None, "children": []}}
             self.save()
-        self._clean_shots()
 
     @property
     def root(self):
@@ -59,6 +64,8 @@ class Project:
         while node is not self.root:
             out.append(node)
             node = self.parent(node)
+            if node is None:
+                raise ValueError("트리에 없는 화면입니다 (지워졌거나 되돌려짐).")
         return out[::-1]
 
     def number(self, node):
@@ -81,47 +88,61 @@ class Project:
 
     # ---- 편집 (모두 되돌리기 가능, 바로 저장) ----
 
-    def add(self, parent, x, y):
-        """parent 화면의 (x, y) 에 기록 버튼을 추가한다 → 새 노드."""
-        self._remember()
-        node = {"id": uuid.uuid4().hex[:8], "name": "", "tap": [x, y], "close": None, "children": []}
-        parent["children"].append(node)
-        self.save()
-        return node
+    # 편집은 노드 id 로 받는다: 되돌리기로 바뀐 트리의 옛 dict 를 고치는 실수를 막는다.
 
-    def move(self, node, x, y):
-        self._remember()
-        node["tap"] = [x, y]
-        self.save()
+    def add(self, parent_id, x, y):
+        """parent 화면의 (x, y) 에 기록 버튼을 추가한다 → 새 노드의 id."""
+        new_id = uuid.uuid4().hex[:8]
+        self._edit(parent_id, lambda n: n["children"].append(
+            {"id": new_id, "name": "", "tap": [x, y], "close": None, "children": []}))
+        return new_id
 
-    def rename(self, node, name):
-        self._remember()
-        node["name"] = name.strip()
-        self.save()
+    def move(self, node_id, x, y):
+        self._edit(node_id, lambda n: n.update(tap=[x, y]))
 
-    def set_close(self, node, close):
+    def rename(self, node_id, name):
+        self._edit(node_id, lambda n: n.update(name=name.strip()))
+
+    def set_close(self, node_id, close):
         """close: [x, y] 좌표 / 'back' (뒤로 키) / None (지움). 메인 화면에는 없다."""
-        if node is self.root:
+        if node_id == ROOT_ID:
             raise ValueError("메인 화면에는 닫기 위치가 없습니다.")
-        self._remember()
-        node["close"] = close
-        self.save()
+        self._edit(node_id, lambda n: n.update(close=close))
 
-    def delete(self, node):
+    def delete(self, node_id):
         """node 와 그 아래를 트리에서 뺀다. 캡처 파일은 되돌리기를 위해 남기고, 프로젝트를 다시 열 때 정리한다."""
-        if node is self.root:
+        if node_id == ROOT_ID:
             raise ValueError("메인 화면은 지울 수 없습니다.")
-        self._remember()
-        self.parent(node)["children"].remove(node)
-        self.save()
+        self._edit(node_id, lambda n: self.parent(n)["children"].remove(n))
 
     def undo(self):
         """마지막 편집을 되돌린다. 되돌릴 것이 없으면 False."""
         if not self.history:
             return False
+        current = self.root
         self.data["root"] = self.history.pop()
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            self.history.append(self.root)
+            self.data["root"] = current
+            raise
         return True
+
+    def _edit(self, node_id, change):
+        """편집 하나: 사본을 떠 두고 바꾼 뒤 저장. 저장에 실패하면 바꾸기 전으로 돌리고 오류를 넘긴다
+        (메모리와 파일이 어긋나지 않게)."""
+        node = self.find(node_id)
+        if node is None:
+            raise ValueError("트리에 없는 화면입니다 (지워졌거나 되돌려짐).")
+        before = copy.deepcopy(self.root)
+        change(node)
+        try:
+            self.save()
+        except OSError:
+            self.data["root"] = before
+            raise
+        self.history.append(before)
 
     # ---- 캡처, 저장 ----
 
@@ -137,9 +158,6 @@ class Project:
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.file)
-
-    def _remember(self):
-        self.history.append(copy.deepcopy(self.root))
 
     def _clean_shots(self):
         """트리에 없는 캡처 파일(지운 화면)을 정리한다."""
