@@ -28,7 +28,7 @@ MARKS = {"close": ("X", "#2060e0"), "home": ("M", "#20a040")}  # 위로 닫기, 
 KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f08000")}  # 화면이 아닌 버튼 (Q12, Q13)
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
-HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
+HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
         "우클릭: 버튼 만들기·닫기 위치·이름 변경·삭제 · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
@@ -43,7 +43,6 @@ class App:
         self.selected = None  # 선택한 기록 버튼의 id (지금 위치의 하위 화면)
         self.view = None  # 캔버스 안 캡처의 자리 (x, y, 폭, 높이). 비율 ↔ 픽셀 변환에 쓴다
         self.drag = None  # [id, 누른 x, 누른 y, 지금 x, 지금 y]
-        self.added = None  # 방금 클릭으로 만든 버튼의 id (빈 곳 더블클릭이 들어가기가 되지 않게)
         self.closed = False  # 이 클릭이 X·M 으로 닫았음 (더블클릭의 두 번째가 위 화면 버튼을 누르지 않게)
         root.title("HUD_PPT")
         root.geometry("1280x800")
@@ -243,7 +242,6 @@ class App:
         hit = self.hit(e.x, e.y)
         if hit:  # 선택 + 드래그 준비
             self.selected = hit
-            self.added = None
             self.drag = [hit, e.x, e.y, e.x, e.y]
             self.draw()
             return
@@ -256,19 +254,18 @@ class App:
             else:
                 self.go_main(i)
             return
-        r = self.to_ratio(e.x, e.y)
-        if r:
-            self.added = self.add_button(self.current, r)
+        if self.selected:  # 빈 곳 클릭: 선택 해제 (버튼은 우클릭 [버튼 만들기]로)
+            self.selected = None
+            self.draw()
 
     def add_button(self, node_id, r):
-        """node_id 화면의 r 자리에 기록 버튼을 만들고 선택한다 → 새 id (빈 곳 클릭, 우클릭 [버튼 만들기])."""
+        """우클릭 [버튼 만들기]: node_id 화면의 r 자리에 기록 버튼을 만들고 선택한다."""
         if node_id != self.current:  # 메뉴가 떠 있는 동안 화면이 바뀜
-            return None
+            return
         new = self.edit(self.project.add, node_id, *r)
         if new:
             self.selected = new
             self.draw()
-        return new
 
     def on_motion(self, e):
         if self.drag:
@@ -369,7 +366,7 @@ class App:
             r.state(["!disabled"] if node else ["disabled"])
         if not node:
             self.kind.set("")
-            self.info.config(text="없음\n빈 곳을 클릭하면 버튼이 생기고 선택됩니다.")
+            self.info.config(text="없음\n빈 곳 우클릭 → [버튼 만들기]로 만든 버튼이 선택됩니다.")
             return
         close = node["close"]
         self.kind.set(close if close in BUTTONS else "screen")
@@ -479,8 +476,8 @@ class App:
 
     def on_double(self, e):
         hit = self.hit(e.x, e.y) if self.view else None
-        # 첫 클릭이 이미 그 버튼을 선택했다. 빈 곳 더블클릭(첫 클릭이 방금 만든 버튼)은 게임을 누르지 않는다
-        if hit and hit != self.added and not self.closed:
+        # 첫 클릭이 이미 그 버튼을 선택했다. X·M 으로 닫은 클릭 뒤의 더블클릭은 위 화면 버튼을 누르지 않는다
+        if hit and not self.closed:
             self.enter()
 
     def enter(self):
