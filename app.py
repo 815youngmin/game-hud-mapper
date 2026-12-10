@@ -29,7 +29,7 @@ KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f0
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 버튼 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 버튼 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 (끌면 옮김) · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -42,7 +42,7 @@ class App:
         self.image = None  # ((파일, 수정 시각), 읽어 둔 캡처)
         self.selected = None  # 선택한 기록 버튼의 id (지금 위치의 하위 화면)
         self.view = None  # 캔버스 안 캡처의 자리 (x, y, 폭, 높이). 비율 ↔ 픽셀 변환에 쓴다
-        self.drag = None  # [id, 누른 x, 누른 y, 지금 x, 지금 y]
+        self.drag = None  # [버튼 id 또는 닫기 표시 (field, 순번), 누른 x, 누른 y, 지금 x, 지금 y]
         self.naming = None  # (id, 입력 칸): 방금 만든 버튼의 이름 입력 중
         self.closed = False  # 이 클릭이 X·M 으로 닫았음 (더블클릭의 두 번째가 위 화면 버튼을 누르지 않게)
         root.title("HUD_PPT")
@@ -250,13 +250,10 @@ class App:
             self.draw()
             return
         mark = self.hit_close(e.x, e.y)
-        if mark:  # 닫기 X·M: 게임에서 그 자리를 누르고 닫는다
+        if mark:  # 닫기 X·M: 끌면 옮기고, 클릭만 하면 뗄 때 게임에서 그 자리를 누르고 닫는다
             field, i = mark
-            self.closed = True
-            if field == "close":
-                self.close(i)
-            else:
-                self.go_main(i)
+            # 처음 자리도 기억: 끄는 중에 되돌리기로 목록이 바뀌면 다른 표시를 옮기지 않게
+            self.drag = [(field, i, list(self.project.find(self.current)[field][i])), e.x, e.y, e.x, e.y]
             return
         if self.selected:  # 빈 곳 클릭: 선택 해제 (버튼은 우클릭 [버튼 만들기]로)
             self.selected = None
@@ -311,25 +308,48 @@ class App:
 
     def on_motion(self, e):
         if self.drag:
-            node_id, _, _, x, y = self.drag
-            self.canvas.move("btn:" + node_id, e.x - x, e.y - y)
+            key, _, _, x, y = self.drag
+            tag = "btn:" + key if isinstance(key, str) else "mark:%s:%d" % key[:2]
+            self.canvas.move(tag, e.x - x, e.y - y)
             self.drag[3:] = [e.x, e.y]
 
     def on_release(self, e):
         if not self.drag:
             return
-        node_id, sx, sy, x, y = self.drag
+        key, sx, sy, x, y = self.drag
         self.drag = None
-        if abs(x - sx) + abs(y - sy) <= 3:  # 클릭만 함 (선택)
+        clicked = abs(x - sx) + abs(y - sy) <= 3
+        if isinstance(key, tuple):  # 닫기 X·M
+            field, i, start = key
+            if clicked:
+                self.closed = True  # 더블클릭의 두 번째가 위 화면 버튼에 들어가지 않게
+                if field == "close":
+                    self.close(i)
+                else:
+                    self.go_main(i)
+                return
+            node = self.project.find(self.current)
+            points = node.get(field)
+            if not isinstance(points, list) or i >= len(points) or list(points[i]) != start:  # 끄는 중에 되돌려짐
+                self.draw()
+                return
+            points = [list(pt) for pt in points]
+            points[i] = list(self.moved(points[i], x - sx, y - sy))
+            close, home = (points, node.get("home")) if field == "close" else (node["close"], points)
+            self.edit(self.project.set_closes, node["id"], close, home)
             return
-        node = self.project.find(node_id)
+        if clicked:  # 클릭만 함 (선택)
+            return
+        node = self.project.find(key)
         if not node:  # 드래그 중에 지워지거나 되돌려짐
             return
-        bx, by = self.to_px(*node["tap"])
+        self.edit(self.project.move, key, *self.moved(node["tap"], x - sx, y - sy))
+
+    def moved(self, point, dx, dy):
+        """비율 좌표 point 를 캔버스에서 (dx, dy) 픽셀 옮긴 비율 좌표 (캡처 밖으로는 못 나감)."""
+        bx, by = self.to_px(*point)
         x0, y0, w, h = self.view
-        rx = min(max((bx + x - sx - x0) / w, 0.0), 1.0)
-        ry = min(max((by + y - sy - y0) / h, 0.0), 1.0)
-        self.edit(self.project.move, node_id, rx, ry)
+        return min(max((bx + dx - x0) / w, 0.0), 1.0), min(max((by + dy - y0) / h, 0.0), 1.0)
 
     def hit_close(self, x, y):
         """(x, y) 에 있는 이 화면 닫기 표시 → ("close" 위로 | "home" 메인으로, 순번). 없으면 None."""
@@ -778,9 +798,10 @@ class App:
             points = node.get(field)
             for i, (rx, ry) in enumerate(points if isinstance(points, list) else []):
                 x, y = self.to_px(rx, ry)
-                c.create_rectangle(x - R, y - R, x + R, y + R, fill=color, outline="white", width=3)
+                tag = "mark:%s:%d" % (field, i)  # 끌 때 함께 움직인다
+                c.create_rectangle(x - R, y - R, x + R, y + R, fill=color, outline="white", width=3, tags=tag)
                 c.create_text(x, y, text=letter if len(points) == 1 else f"{letter}{i + 1}", fill="white",
-                              font=("Malgun Gothic", 11 if len(points) == 1 else 9, "bold"))
+                              font=("Malgun Gothic", 11 if len(points) == 1 else 9, "bold"), tags=tag)
         close = node.get("close")
         if close == "back":
             x0, y0, w, _ = self.view
