@@ -29,7 +29,7 @@ KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f0
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 버튼 만들기·닫기 위치·이름 변경·삭제 · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 버튼 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -43,6 +43,7 @@ class App:
         self.selected = None  # 선택한 기록 버튼의 id (지금 위치의 하위 화면)
         self.view = None  # 캔버스 안 캡처의 자리 (x, y, 폭, 높이). 비율 ↔ 픽셀 변환에 쓴다
         self.drag = None  # [id, 누른 x, 누른 y, 지금 x, 지금 y]
+        self.naming = None  # (id, 입력 칸): 방금 만든 버튼의 이름 입력 중
         self.closed = False  # 이 클릭이 X·M 으로 닫았음 (더블클릭의 두 번째가 위 화면 버튼을 누르지 않게)
         root.title("HUD_PPT")
         root.geometry("1280x800")
@@ -75,10 +76,9 @@ class App:
             tk.Button(bar, text=text, command=cmd, bg=color, fg="white", activebackground=color,
                       activeforeground="white", relief="flat", padx=10,
                       font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
-        # 이름 변경·삭제는 우클릭 메뉴(캡처의 버튼, 트리)로
+        # 이름 변경·삭제·종류·뒤로 키·닫기 지우기는 우클릭 메뉴(캡처, 트리)로
         for text, cmd in [("다시 캡처", self.recapture),
-                          ("닫기 = 뒤로 키", lambda: self.set_close("back")),
-                          ("닫기 지우기", lambda: self.set_close(None, clear_home=True)), ("되돌리기", self.undo)]:
+                          ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
 
         # 왼쪽 트리 + 오른쪽 캡처 화면
@@ -111,9 +111,12 @@ class App:
         body.add(self.canvas, weight=4)
         self.menu = tk.Menu(root, tearoff=0)  # 우클릭 닫기 위치 메뉴
         self.tree_menu = tk.Menu(root, tearoff=0)  # 트리 우클릭: 이름 변경·번호 바꾸기·삭제
-        root.bind("<Delete>", lambda e: self.delete())
-        root.bind("<Control-z>", lambda e: self.undo())
-        root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 else None)  # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
+        self.menu_kind = tk.StringVar()  # 버튼 메뉴의 종류 표시
+        typing = lambda e: isinstance(e.widget, tk.Entry)  # 이름 입력 칸의 Delete·Ctrl+Z 는 글자 편집
+        root.bind("<Delete>", lambda e: None if typing(e) else self.delete())
+        root.bind("<Control-z>", lambda e: None if typing(e) else self.undo())
+        # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
+        root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 and not typing(e) else None)
 
         self.find_devices()
         self.refresh()
@@ -235,6 +238,7 @@ class App:
         return None
 
     def on_press(self, e):
+        self.finish_name()
         self.closed = False
         self.drag = None  # 놓친 버튼 떼기(대화 상자, 창 밖)로 남은 드래그를 버린다
         if not self.view:
@@ -266,6 +270,44 @@ class App:
         if new:
             self.selected = new
             self.draw()
+            self.start_name(new)
+
+    def start_name(self, node_id):
+        """방금 만든 버튼 옆에 이름 입력 칸. 글자를 치고 Enter 나 다른 곳 클릭 = 그 이름,
+        아무것도 치지 않았거나 Esc = 기본 이름(번호만)."""
+        entry = tk.Entry(self.canvas, width=16, font=("Malgun Gothic", 10))
+        entry.bind("<Return>", lambda e: self.finish_name())
+        entry.bind("<Escape>", lambda e: (entry.delete(0, "end"), self.finish_name()))
+        # 다른 곳 클릭 = 확정. 바로 끝내지 않고 미룬다: 트리 클릭이 먼저 위치를 옮기게 (그 뒤 refresh 가 선택을 덮지 않게).
+        # FocusOut 으로는 끝내지 않는다: 이름을 보러 에뮬레이터 창으로 가도 칸이 남게
+        self.root.bind_all("<ButtonPress>", lambda e: None if e.widget is entry else self.root.after_idle(self.finish_name))
+        self.naming = node_id, entry
+        self.draw_marks_naming()
+        entry.focus_set()
+        # 우클릭 메뉴가 닫히며 포커스가 되돌아가도 바로 칠 수 있게 한 번 더 (다른 프로그램의 포커스는 뺏지 않음)
+        entry.after(50, lambda: entry.winfo_exists() and entry.focus_set())
+
+    def draw_marks_naming(self):
+        """입력 칸을 그 버튼 옆에 놓는다. 캔버스를 다시 그리면(창 크기 등) 지워지므로 draw_marks 가 매번 부른다."""
+        node_id, entry = self.naming
+        x, y = self.to_px(*self.project.find(node_id)["tap"])
+        self.canvas.delete("naming")
+        left = x > self.canvas.winfo_width() - 180  # 오른쪽 끝 버튼은 칸을 왼쪽에
+        self.canvas.create_window(x - R - 8 if left else x + R + 8, y, window=entry, anchor="e" if left else "w",
+                                  tags="naming")
+
+    def finish_name(self):
+        """이름 입력을 끝낸다 (입력 중이 아니면 아무것도 하지 않음)."""
+        if not self.naming:
+            return
+        (node_id, entry), self.naming = self.naming, None  # 먼저 비운다: destroy 의 FocusOut 이 다시 부르지 않게
+        name = entry.get().strip()
+        self.root.unbind_all("<ButtonPress>")
+        self.canvas.delete("naming")
+        entry.destroy()
+        self.root.focus_set()  # 키보드(Delete·Ctrl+Z)가 다시 창으로
+        if name and self.project.find(node_id):
+            self.edit(self.project.rename, node_id, name)
 
     def on_motion(self, e):
         if self.drag:
@@ -310,13 +352,13 @@ class App:
         hit = None if btn else self.hit_close(e.x, e.y)  # 가장자리 표시는 캡처 밖을 눌러도 잡는다
         if not (r or btn or hit):
             return
+        self.finish_name()
         m, node_id = self.menu, self.current
         m.delete(0, "end")
         if btn:
             self.selected = btn  # 메뉴가 어느 버튼 것인지 보이게
             self.draw()
-            m.add_command(label="이름 변경", command=lambda: self.rename(btn))
-            m.add_command(label="삭제", command=lambda: self.delete(btn))
+            self.button_menu(m, btn)
         else:
             if not hit:
                 m.add_command(label="버튼 만들기", command=lambda: self.add_button(node_id, r))
@@ -329,7 +371,31 @@ class App:
             if hit:
                 m.add_separator()
                 m.add_command(label="지우기", command=lambda: self.put_close(node_id, hit, r, None))
+            else:
+                m.add_separator()
+                m.add_command(label="위로 닫기 = 뒤로 키", command=lambda: self.set_close("back", node_id), state=state)
+                m.add_command(label="닫기 모두 지우기", command=lambda: self.set_close(None, node_id, clear_home=True),
+                              state=state)
         m.tk_popup(e.x_root, e.y_root)
+
+    def button_menu(self, m, node_id):
+        """기록 버튼 메뉴 (캡처의 버튼 우클릭, 트리 우클릭 공통): 들어가기·이름·번호·종류·삭제.
+        메인 화면은 이름 변경만, 들어가기는 지금 화면의 버튼일 때만."""
+        p = self.project
+        node = p.find(node_id)
+        root = "disabled" if node_id == ROOT_ID else "normal"
+        here = node_id in [c["id"] for c in p.find(self.current)["children"]]
+        m.add_command(label="들어가기", command=lambda: self.enter(node_id), state="normal" if here else "disabled")
+        m.add_separator()
+        m.add_command(label="이름 변경", command=lambda: self.rename(node_id))
+        m.add_command(label="번호 바꾸기", command=lambda: self.reorder(node_id), state=root)
+        m.add_separator()
+        self.menu_kind.set(node["close"] if node["close"] in BUTTONS else "screen")
+        for v, t in [("screen", "화면 열림"), ("none", "변화 없음"), ("skip", "누르지 않음")]:
+            m.add_radiobutton(label=t, value=v, variable=self.menu_kind, command=lambda v=v: self.set_kind(node_id, v),
+                              state="disabled" if node_id == ROOT_ID or (v != "screen" and node["children"]) else "normal")
+        m.add_separator()
+        m.add_command(label="삭제", command=lambda: self.delete(node_id), state=root)
 
     def put_close(self, node_id, hit, r, field):
         """메뉴 선택: hit 이 없으면 r 자리에 field 닫기를 더하고, 있으면 그 표시를 field 로 옮기거나(None 이면) 지운다."""
@@ -347,10 +413,12 @@ class App:
         close = points["close"] or (node["close"] if node["close"] == "back" and field != "close" else None)
         self.edit(self.project.set_closes, node["id"], close, points["home"] or None)
 
-    def set_kind(self):
-        """선택한 버튼 창의 종류 선택: 화면 열림 / 변화 없음 / 누르지 않음."""
-        node = self.project.find(self.selected)
-        kind = self.kind.get()
+    def set_kind(self, node_id=None, kind=None):
+        """종류 선택: 화면 열림 / 변화 없음 / 누르지 않음 (선택한 버튼 창, 또는 버튼 메뉴의 node_id·kind)."""
+        node = self.project.find(node_id or self.selected)
+        kind = kind or self.kind.get()
+        if not node:  # 메뉴가 떠 있는 동안 지워지거나 되돌려짐
+            return
         if kind != "screen" and node["children"]:
             self.say("아래 단계가 있는 버튼은 화면 열림만 됩니다.")
             self.show_info()
@@ -383,28 +451,22 @@ class App:
                       f'아래 단계 {len(node["children"])}개']
         self.info.config(text="\n".join(lines))
 
-    def set_close(self, close, clear_home=False):
-        """[닫기 = 뒤로 키]·[닫기 지우기]. 메인으로 닫기는 [닫기 지우기]만 지운다."""
-        if not self.project:
+    def set_close(self, close, node_id, clear_home=False):
+        """빈 곳 메뉴 [위로 닫기 = 뒤로 키]·[닫기 모두 지우기]. 메인으로 닫기는 [닫기 모두 지우기]만 지운다."""
+        if node_id != self.current or node_id == ROOT_ID:  # 메뉴가 떠 있는 동안 화면이 바뀜
             return
-        if self.current == ROOT_ID:
-            self.say("메인 화면에는 닫기 위치가 없습니다.")
-            return
-        home = None if clear_home else self.project.find(self.current).get("home")
-        self.edit(self.project.set_closes, self.current, close, home)
+        home = None if clear_home else self.project.find(node_id).get("home")
+        self.edit(self.project.set_closes, node_id, close, home)
 
     def on_tree_right(self, e):
-        """트리 우클릭: 그 항목의 [이름 변경]·[번호 바꾸기]·[삭제] 메뉴. 지금 위치는 옮기지 않는다."""
+        """트리 우클릭: 캡처의 버튼 우클릭과 같은 버튼 메뉴. 지금 위치는 옮기지 않는다."""
         node_id = self.tree.identify_row(e.y)
         if not node_id:
             return
+        self.finish_name()
         m = self.tree_menu
         m.delete(0, "end")
-        m.add_command(label="이름 변경", command=lambda: self.rename(node_id))
-        m.add_command(label="번호 바꾸기", command=lambda: self.reorder(node_id),
-                      state="disabled" if node_id == ROOT_ID else "normal")
-        m.add_command(label="삭제", command=lambda: self.delete(node_id),
-                      state="disabled" if node_id == ROOT_ID else "normal")
+        self.button_menu(m, node_id)
         m.tk_popup(e.x_root, e.y_root)
 
     def rename(self, node_id=None):
@@ -480,8 +542,13 @@ class App:
         if hit and not self.closed:
             self.enter()
 
-    def enter(self):
-        """선택한 기록 버튼 자리를 게임에서 누르고, 그 버튼의 화면으로 내려간다."""
+    def enter(self, node_id=None):
+        """선택한 기록 버튼(또는 메뉴의 node_id) 자리를 게임에서 누르고, 그 버튼의 화면으로 내려간다."""
+        if node_id:
+            if node_id not in [c["id"] for c in self.project.find(self.current)["children"]]:
+                return  # 메뉴가 떠 있는 동안 화면이 바뀌거나 지워짐: 다른 화면의 좌표를 누르지 않는다
+            self.selected = node_id
+            self.draw()  # 메뉴로 고른 버튼이 선택돼 보이게
         if not self.selected:
             self.say("들어갈 기록 버튼을 먼저 선택하세요.")
             return
@@ -512,7 +579,7 @@ class App:
         node = self.project.find(self.current)
         close = node["close"]
         if not close:  # None, 또는 손으로 고친 파일의 []
-            self.say("위로 닫기 위치가 없습니다. 우클릭 → [위로 닫기]로 지정하거나 [닫기 = 뒤로 키]를 누르세요.")
+            self.say("위로 닫기 위치가 없습니다. 우클릭 → [위로 닫기] 또는 [위로 닫기 = 뒤로 키]로 지정하세요.")
             return
         if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close[i])):
             return
@@ -693,6 +760,11 @@ class App:
         """캡처 위에 기록 버튼(빨간 원, 하위 화면들)과 이 화면의 닫기 위치(파란 X 위로, 초록 M 메인으로)를 그린다."""
         c, p = self.canvas, self.project
         node = p.find(self.current)
+        if self.naming:  # 캔버스 안 위젯은 늘 그림 위에 보인다
+            if self.naming[0] in [ch["id"] for ch in node["children"]]:
+                self.draw_marks_naming()
+            else:  # 입력 중에 화면이 바뀜 (되돌리기 등): 친 글자로 끝낸다
+                self.root.after_idle(self.finish_name)
         for child in node["children"]:
             x, y = self.to_px(*child["tap"])
             tag = "btn:" + child["id"]
