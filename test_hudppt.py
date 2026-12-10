@@ -50,10 +50,10 @@ def test_edit_undo(d):
     p = Project(d)
     n = p.add(ROOT_ID, 0.5, 0.5)
     p.move(n, 0.6, 0.4)
-    p.set_close(n, [0.95, 0.05])
+    p.set_close(n, [[0.95, 0.05]])
     p.set_close(n, "back")
     assert p.find(n)["tap"] == [0.6, 0.4] and p.find(n)["close"] == "back"
-    assert p.undo() and p.find(n)["close"] == [0.95, 0.05]
+    assert p.undo() and p.find(n)["close"] == [[0.95, 0.05]]
     assert p.undo() and p.find(n)["close"] is None
     assert p.undo() and p.find(n)["tap"] == [0.5, 0.5]
     assert p.undo() and p.root["children"] == []
@@ -108,7 +108,7 @@ def test_autosave(d):
     p = Project(d)
     n = p.add(ROOT_ID, 0.1, 0.2)
     p.rename(n, "  설정 ")
-    p.set_close(n, [0.9, 0.1])
+    p.set_close(n, [[0.9, 0.1]])
     q = Project(d)  # 저장 버튼 없이 다시 열기
     assert q.data == p.data and q.root["children"][0]["name"] == "설정"
     assert q.number(q.root) == "" and q.label(q.root) == "메인"
@@ -122,7 +122,7 @@ def test_ppt(d):
     b = p.add(a, 0.2, 0.2)
     c = p.add(ROOT_ID, 0.7, 0.7)
     p.rename(a, "가방"), p.rename(b, "장비 탭")
-    p.set_close(a, [0.9, 0.1]), p.set_close(b, "back")
+    p.set_close(a, [[0.9, 0.1]]), p.set_close(b, "back")
     for n, size in [(p.root, (2560, 1440)), (p.find(a), (1080, 1920))]:  # 가로·세로 화면, b·c 는 캡처 없음
         p.save_shot(n, Image.new("RGB", size, "gray"))
     prs = Presentation(str(write_pptx(p)))
@@ -164,7 +164,7 @@ def test_skip_button(d):
     ok, no = p.add(pop, 0.4, 0.6), p.add(pop, 0.6, 0.6)
     s = p.add(pop, 0.5, 0.2)
     p.rename(pop, "구매 팝업"), p.rename(ok, "확인"), p.rename(no, "정보"), p.rename(s, "수량")
-    p.set_close(pop, [0.6, 0.6]), p.set_close(ok, "skip"), p.set_close(s, "none")
+    p.set_close(pop, [[0.6, 0.6]]), p.set_close(ok, "skip"), p.set_close(s, "none")
     prs = Presentation(str(write_pptx(p)))
     texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
     assert len(prs.slides) == 2 + 2  # 표지, 목록, 구매 팝업, 정보 (확인·수량은 슬라이드 없음)
@@ -180,6 +180,22 @@ def test_skip_button(d):
     for sh in prs.slides[2].shapes:
         assert sh.top + sh.height <= prs.slide_height and sh.left + sh.width <= prs.slide_width
 
+
+
+def test_two_closes(d):
+    import json
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.5, 0.5)
+    p.set_close(a, [[0.9, 0.1], [0.5, 0.8]])  # X 와 [취소] 처럼 닫기 버튼이 둘
+    prs = Presentation(str(write_pptx(p)))
+    texts = [sh.text_frame.text for sh in prs.slides[2].shapes if sh.has_text_frame]
+    assert "X1" in texts and "X2" in texts
+    data = json.loads(p.file.read_text(encoding="utf-8"))  # 예전 파일: 닫기 좌표 하나 [x, y]
+    data["root"]["children"][0]["close"] = [0.9, 0.1]
+    p.file.write_text(json.dumps(data), encoding="utf-8")
+    assert Project(d).find(a)["close"] == [[0.9, 0.1]]
 
 if __name__ == "__main__":
     for name, f in list(globals().items()):

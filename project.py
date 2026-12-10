@@ -4,7 +4,8 @@
   project.json      메뉴 트리 (좌표는 화면 비율 0~1)
   shots/<id>.png    화면별 캡처. id 는 바뀌지 않으므로 지우거나 순서가 바뀌어도 파일을 옮기지 않는다
 
-노드: {"id", "name", "tap": [x, y], "close": [x, y] | "back" | None, "children": [...]}
+노드: {"id", "name", "tap": [x, y], "close": [[x, y], ...] | "back" | "none" | "skip" | None, "children": [...]}
+  닫기 좌표는 여러 개일 수 있다 (닫기 버튼이 둘인 화면). [닫기]는 첫 번째를 누른다.
   루트(메인 화면)는 tap 이 없고 close 는 항상 None.
   번호(1, 1-2…)는 저장하지 않고 트리 순서로 계산한다 → 지우면 뒤 번호가 저절로 당겨진다.
 
@@ -33,6 +34,9 @@ class Project:
                 raise ValueError(f"project.json 을 읽을 수 없습니다 (파일이 깨졌을 수 있음): {e}")
             if not isinstance(self.data, dict) or not isinstance(self.data.get("root"), dict):
                 raise ValueError("HUD_PPT 프로젝트 파일이 아닙니다 (project.json 에 메뉴 트리가 없음).")
+            for n in self.nodes():  # 예전 파일: 닫기 좌표 하나 [x, y] → [[x, y]]
+                if isinstance(n.get("close"), list) and n["close"] and not isinstance(n["close"][0], list):
+                    n["close"] = [n["close"]]
             self._clean_shots()  # 트리를 읽었을 때만: project.json 이 없는 폴더의 캡처를 지우지 않게
         else:
             self.data = {"name": self.dir.name, "build": "", "author": "",
@@ -106,7 +110,8 @@ class Project:
         self._edit(node_id, lambda n: n.update(name=name.strip()))
 
     def set_close(self, node_id, close):
-        """close: [x, y] 좌표 / 'back' (뒤로 키) / None (지움). 메인 화면에는 없다."""
+        """close: [[x, y], ...] 좌표들 / 'back' (뒤로 키) / 'none'·'skip' (화면 아닌 버튼) / None (지움).
+        메인 화면에는 없다."""
         if node_id == ROOT_ID:
             raise ValueError("메인 화면에는 닫기 위치가 없습니다.")
         self._edit(node_id, lambda n: n.update(close=close))

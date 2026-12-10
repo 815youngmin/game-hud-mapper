@@ -28,7 +28,7 @@ KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f0
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 닫기 위치 · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 닫기 위치 추가 (X 위는 지우기) · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -239,12 +239,9 @@ class App:
             self.drag = [hit, e.x, e.y, e.x, e.y]
             self.draw()
             return
-        close = self.project.find(self.current).get("close")
-        if isinstance(close, list):
-            cx, cy = self.to_px(*close)
-            if abs(e.x - cx) <= R + 4 and abs(e.y - cy) <= R + 4:  # 닫기 X 위: 버튼을 만들지 않는다
-                self.say("닫기 위치는 우클릭으로 옮깁니다.")
-                return
+        if self.hit_close(e.x, e.y) is not None:  # 닫기 X 위: 버튼을 만들지 않는다
+            self.say("닫기 위치는 우클릭으로 지웁니다.")
+            return
         r = self.to_ratio(e.x, e.y)
         if r:
             new = self.added = self.edit(self.project.add, self.current, *r)
@@ -274,15 +271,32 @@ class App:
         ry = min(max((by + y - sy - y0) / h, 0.0), 1.0)
         self.edit(self.project.move, node_id, rx, ry)
 
+    def hit_close(self, x, y):
+        """(x, y) 에 있는 이 화면 닫기 X 의 순번. 없으면 None."""
+        close = self.project.find(self.current)["close"]
+        points = list(enumerate(close)) if isinstance(close, list) else []
+        for i, (rx, ry) in reversed(points):  # 겹치면 위에 그린(번호 큰) 것
+            cx, cy = self.to_px(rx, ry)
+            if abs(x - cx) <= R + 4 and abs(y - cy) <= R + 4:
+                return i
+        return None
+
     def on_right(self, e):
-        """우클릭: 이 화면의 닫기 위치 (다시 찍으면 옮겨짐)."""
+        """우클릭: 이 화면에 닫기 위치를 더한다. 닫기 X 위를 우클릭하면 그 X 를 지운다."""
         r = self.to_ratio(e.x, e.y)
-        if not r:
+        i = self.hit_close(e.x, e.y) if self.view else None  # 가장자리 X 는 캡처 밖을 눌러도 지운다
+        if not r and i is None:
             return
         if self.current == ROOT_ID:
             self.say("메인 화면에는 닫기 위치가 없습니다.")
             return
-        self.edit(self.project.set_close, self.current, list(r))
+        close = self.project.find(self.current)["close"]
+        close = list(close) if isinstance(close, list) else []  # 뒤로 키였으면 좌표로 바뀐다
+        if i is None:
+            close.append(list(r))
+        else:
+            del close[i]
+        self.edit(self.project.set_close, self.current, close or None)
 
     def set_kind(self):
         """선택한 버튼 창의 종류 선택: 화면 열림 / 변화 없음 / 누르지 않음."""
@@ -313,7 +327,7 @@ class App:
         elif close == "skip":
             lines.append("들어가기: 게임을 누르지 않음")
         else:
-            lines += ["닫기: " + ("뒤로 키" if close == "back" else "좌표" if close else "아직 없음")
+            lines += ["닫기: " + ("뒤로 키" if close == "back" else f"X {len(close)}개" if close else "아직 없음")
                       + " · 캡처 " + ("있음" if p.shot(node).exists() else "없음"),
                       f'아래 단계 {len(node["children"])}개']
         self.info.config(text="\n".join(lines))
@@ -398,10 +412,11 @@ class App:
             return
         node = self.project.find(self.current)
         close = node["close"]
-        if close is None:
+        if not close:  # None, 또는 손으로 고친 파일의 []
             self.say("닫기 위치가 없습니다. 우클릭으로 지정하거나 [닫기 = 뒤로 키]를 누르세요.")
             return
-        if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close)):
+        # 닫기 X 가 여럿이면 첫 번째(X1)를 누른다
+        if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close[0])):
             return
         self.current = self.project.parent(node)["id"]
         self.refresh()
@@ -574,9 +589,11 @@ class App:
                           font=("Malgun Gothic", 10, "bold"), tags=tag)
         close = node.get("close")
         if isinstance(close, list):
-            x, y = self.to_px(*close)
-            c.create_rectangle(x - R, y - R, x + R, y + R, fill="#2060e0", outline="white", width=3)
-            c.create_text(x, y, text="X", fill="white", font=("Malgun Gothic", 11, "bold"))
+            for i, (rx, ry) in enumerate(close):
+                x, y = self.to_px(rx, ry)
+                c.create_rectangle(x - R, y - R, x + R, y + R, fill="#2060e0", outline="white", width=3)
+                c.create_text(x, y, text="X" if len(close) == 1 else f"X{i + 1}", fill="white",
+                              font=("Malgun Gothic", 11 if len(close) == 1 else 9, "bold"))
         elif close == "back":
             x0, y0, w, _ = self.view
             t = c.create_text(x0 + w - 14, y0 + 14, text="닫기: 뒤로 키", anchor="ne", fill="white",

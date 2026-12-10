@@ -3,7 +3,7 @@
   표지          프로젝트명, 빌드, 날짜, 화면 수, 작성자
   목록          메뉴 트리 (18줄마다 한 장)
   항목마다 한 장  제목 = 경로. 왼쪽 = 부모 화면 캡처 + 누른 자리(빨간 원),
-                오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 뒤로 키면 글자)
+                오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 여럿이면 X1·X2, 뒤로 키면 글자)
   화면 아닌 버튼 (Q12 변화 없음, Q13 누르지 않음)  슬라이드 없이 부모 화면 슬라이드에 회색·주황 원 + 목록
 
 표시는 그림에 박지 않고 도형으로 올린다: PPT 에서 옮기거나 지울 수 있다.
@@ -144,9 +144,9 @@ def write_pptx(p, out=None):
         caption = "② 열린 화면" + ("  ·  닫기: 뒤로 키" if close == "back" else
                                   "  ·  파란 X = 닫기 위치" if close else "")
         x, y, w, h = picture(slide, node, COL2, caption)
-        if isinstance(close, list):
-            mark(slide, MSO_SHAPE.RECTANGLE, x + close[0] * w - DOT / 2, y + close[1] * h - DOT / 2,
-                 DOT, DOT, BLUE, WHITE, "X")
+        for i, (cx, cy) in enumerate(close if isinstance(close, list) else []):
+            mark(slide, MSO_SHAPE.RECTANGLE, x + cx * w - DOT / 2, y + cy * h - DOT / 2,
+                 DOT, DOT, BLUE, WHITE, "X" if len(close) == 1 else f"X{i + 1}", 10 if len(close) == 1 else 8)
         buttons(slide, node, x, y, w, h, COL2)
         if parent is p.root:  # 메인 화면은 슬라이드가 없으니 첫 단계 슬라이드 왼쪽에 그린다
             buttons(slide, parent, *left, EDGE)
