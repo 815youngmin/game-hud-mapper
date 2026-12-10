@@ -1,6 +1,7 @@
 """HUD_PPT 기록 창.
 
 3단계: 창 틀, 프로젝트 새로 만들기/열기, 기기 선택, 메뉴 트리, 캡처 화면 표시, [기록 시작](메인 화면 캡처).
+4단계: 기록 버튼 추가·선택·드래그·삭제·이름, 우클릭 닫기 위치, 닫기 = 뒤로 키, 되돌리기. (게임은 누르지 않는다)
 실행: python app.py
 """
 import shutil
@@ -16,6 +17,8 @@ from project import ROOT_ID, Project
 # ponytail: exe 로 묶으면 __file__ 이 임시 폴더를 가리킨다. 8단계(exe 빌드)에서 sys.executable 기준으로 바꾼다
 PROJECTS = Path(__file__).resolve().parent / "projects"
 BG = "#2b2f36"
+R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
+HELP = "빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 드래그: 위치 수정 · 우클릭: 닫기 위치 · Delete: 삭제 · Ctrl+Z: 되돌리기"
 
 
 class App:
@@ -26,6 +29,9 @@ class App:
         self.current = ROOT_ID  # 지금 위치: 게임이 있다고 믿는 화면의 id
         self.photo = None  # tk 가 그림을 지우지 않게 붙잡아 둔다
         self.image = None  # ((파일, 수정 시각), 읽어 둔 캡처)
+        self.selected = None  # 선택한 기록 버튼의 id (지금 위치의 하위 화면)
+        self.view = None  # 캔버스 안 캡처의 자리 (x, y, 폭, 높이). 비율 ↔ 픽셀 변환에 쓴다
+        self.drag = None  # [id, 누른 x, 누른 y, 지금 x, 지금 y]
         root.title("HUD_PPT")
         root.geometry("1280x800")
         root.minsize(900, 560)
@@ -45,6 +51,15 @@ class App:
         self.where.pack(side="left", padx=20)
         ttk.Button(top, text="기록 시작", command=self.start).pack(side="right")
 
+        # 아래: 상태 바, 동작 버튼 (몸통보다 먼저 붙여야 창이 작아져도 보인다)
+        self.status = ttk.Label(root, padding=(10, 4), anchor="w")
+        self.status.pack(side="bottom", fill="x")
+        bar = ttk.Frame(root, padding=(10, 6, 10, 0))
+        bar.pack(side="bottom", fill="x")
+        for text, cmd in [("이름 변경", self.rename), ("삭제", self.delete),
+                          ("닫기 = 뒤로 키", self.close_back), ("되돌리기", self.undo)]:
+            ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
+
         # 왼쪽 트리 + 오른쪽 캡처 화면
         body = ttk.PanedWindow(root, orient="horizontal")
         body.pack(fill="both", expand=True)
@@ -56,10 +71,14 @@ class App:
         body.add(left, weight=1)
         self.canvas = tk.Canvas(body, bg=BG, highlightthickness=0)
         self.canvas.bind("<Configure>", lambda e: self.draw())
+        self.canvas.bind("<ButtonPress-1>", self.on_press)
+        self.canvas.bind("<B1-Motion>", self.on_motion)
+        self.canvas.bind("<ButtonRelease-1>", self.on_release)
+        self.canvas.bind("<Button-3>", self.on_right)
         body.add(self.canvas, weight=4)
-
-        self.status = ttk.Label(root, padding=(10, 4), anchor="w")
-        self.status.pack(fill="x")
+        root.bind("<Delete>", lambda e: self.delete())
+        root.bind("<Control-z>", lambda e: self.undo())
+        root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 else None)  # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
 
         self.find_devices()
         self.refresh()
@@ -98,6 +117,7 @@ class App:
         self.current = ROOT_ID
         self.root.title(f'HUD_PPT — {self.project.data["name"]}')
         self.refresh()
+        self.say(HELP)
 
     # ---- 기기 ----
 
@@ -156,7 +176,125 @@ class App:
             return
         self.current = ROOT_ID
         self.refresh()
-        self.say("메인 화면을 캡처했습니다.")
+        self.say("메인 화면을 캡처했습니다. " + HELP)
+
+    # ---- 기록 버튼 편집 (게임은 누르지 않는다) ----
+
+    def edit(self, change, *args):
+        """project 편집 하나를 실행하고 다시 그린다. 실패하면 알리고 None."""
+        try:
+            result = change(*args)
+        except (ValueError, OSError) as e:
+            messagebox.showerror("편집", str(e))
+            self.draw()  # 드래그로 옮겨 그린 버튼을 데이터 자리로 되돌린다
+            return None
+        self.refresh()
+        return result
+
+    def hit(self, x, y):
+        """(x, y) 에 있는 기록 버튼의 id. 겹치면 나중에 그린(위에 있는) 것."""
+        for child in reversed(self.project.find(self.current)["children"]):
+            bx, by = self.to_px(*child["tap"])
+            if (x - bx) ** 2 + (y - by) ** 2 <= (R + 4) ** 2:
+                return child["id"]
+        return None
+
+    def on_press(self, e):
+        self.drag = None  # 놓친 버튼 떼기(대화 상자, 창 밖)로 남은 드래그를 버린다
+        if not self.view:
+            return
+        hit = self.hit(e.x, e.y)
+        if hit:  # 선택 + 드래그 준비
+            self.selected = hit
+            self.drag = [hit, e.x, e.y, e.x, e.y]
+            self.draw()
+            return
+        close = self.project.find(self.current).get("close")
+        if isinstance(close, list):
+            cx, cy = self.to_px(*close)
+            if abs(e.x - cx) <= R + 4 and abs(e.y - cy) <= R + 4:  # 닫기 X 위: 버튼을 만들지 않는다
+                self.say("닫기 위치는 우클릭으로 옮깁니다.")
+                return
+        r = self.to_ratio(e.x, e.y)
+        if r:
+            new = self.edit(self.project.add, self.current, *r)
+            if new:
+                self.selected = new
+                self.draw()
+
+    def on_motion(self, e):
+        if self.drag:
+            node_id, _, _, x, y = self.drag
+            self.canvas.move("btn:" + node_id, e.x - x, e.y - y)
+            self.drag[3:] = [e.x, e.y]
+
+    def on_release(self, e):
+        if not self.drag:
+            return
+        node_id, sx, sy, x, y = self.drag
+        self.drag = None
+        if abs(x - sx) + abs(y - sy) <= 3:  # 클릭만 함 (선택)
+            return
+        node = self.project.find(node_id)
+        if not node:  # 드래그 중에 지워지거나 되돌려짐
+            return
+        bx, by = self.to_px(*node["tap"])
+        x0, y0, w, h = self.view
+        rx = min(max((bx + x - sx - x0) / w, 0.0), 1.0)
+        ry = min(max((by + y - sy - y0) / h, 0.0), 1.0)
+        self.edit(self.project.move, node_id, rx, ry)
+
+    def on_right(self, e):
+        """우클릭: 이 화면의 닫기 위치 (다시 찍으면 옮겨짐)."""
+        r = self.to_ratio(e.x, e.y)
+        if not r:
+            return
+        if self.current == ROOT_ID:
+            self.say("메인 화면에는 닫기 위치가 없습니다.")
+            return
+        self.edit(self.project.set_close, self.current, list(r))
+
+    def close_back(self):
+        if not self.project:
+            return
+        if self.current == ROOT_ID:
+            self.say("메인 화면에는 닫기 위치가 없습니다.")
+            return
+        self.edit(self.project.set_close, self.current, "back")
+
+    def rename(self):
+        if not self.selected:
+            self.say("이름을 바꿀 기록 버튼을 먼저 선택하세요.")
+            return
+        node = self.project.find(self.selected)
+        name = simpledialog.askstring("이름 변경", f"{self.project.label(node)} 의 이름",
+                                      initialvalue=node["name"], parent=self.root)
+        if name is not None:
+            self.edit(self.project.rename, self.selected, name)
+
+    def delete(self):
+        if not self.selected:
+            self.say("지울 기록 버튼을 먼저 선택하세요.")
+            return
+        node = self.project.find(self.selected)
+        below = len([n for n in self.project.nodes() if node in self.project.path(n)]) - 1
+        msg = f"{self.project.label(node) or '이 버튼'} 을(를) 지울까요?"
+        if below:
+            msg += f"\n아래 단계 {below}개도 함께 지워집니다. (되돌리기로 복구 가능)"
+        if messagebox.askyesno("삭제", msg):
+            self.edit(self.project.delete, self.selected)
+
+    def undo(self):
+        if not self.project:
+            return
+        try:
+            done = self.project.undo()
+        except OSError as e:
+            messagebox.showerror("되돌리기", str(e))
+            return
+        if not done:
+            self.say("되돌릴 것이 없습니다.")
+        self.refresh()
 
     # ---- 화면 ----
 
@@ -177,6 +315,8 @@ class App:
         p = self.project
         if p.find(self.current) is None:
             self.current = ROOT_ID
+        if self.selected not in [c["id"] for c in p.find(self.current)["children"]]:
+            self.selected = None  # 지워졌거나 되돌려졌거나, 다른 화면으로 옮겨 감
         for n in p.nodes():
             text = ("▶ " if n["id"] == self.current else "") + (p.label(n) or "(이름 없음)")
             if not p.shot(n).exists():
@@ -192,6 +332,7 @@ class App:
         """지금 위치의 캡처를 캔버스 크기에 맞춰 비율을 지켜 그린다."""
         c = self.canvas
         c.delete("all")
+        self.view = None
         cw, ch = c.winfo_width(), c.winfo_height()
         f = self.project.shot(self.project.find(self.current)) if self.project else None
         if not f or not f.exists():
@@ -217,7 +358,46 @@ class App:
         k = min(cw / im.width, ch / im.height)
         w, h = max(1, int(im.width * k)), max(1, int(im.height * k))
         self.photo = ImageTk.PhotoImage(im.resize((w, h), Image.BILINEAR))
-        c.create_image((cw - w) // 2, (ch - h) // 2, image=self.photo, anchor="nw")
+        x0, y0 = (cw - w) // 2, (ch - h) // 2
+        c.create_image(x0, y0, image=self.photo, anchor="nw")
+        self.view = (x0, y0, w, h)
+        self.draw_marks()
+
+    def draw_marks(self):
+        """캡처 위에 기록 버튼(빨간 원, 하위 화면들)과 이 화면의 닫기 위치(파란 X)를 그린다."""
+        c, p = self.canvas, self.project
+        node = p.find(self.current)
+        for child in node["children"]:
+            x, y = self.to_px(*child["tap"])
+            tag = "btn:" + child["id"]
+            if child["id"] == self.selected:
+                c.create_oval(x - R - 7, y - R - 7, x + R + 7, y + R + 7, outline="white", width=2, dash=(5, 4), tags=tag)
+            c.create_oval(x - R, y - R, x + R, y + R, fill="#e02020", outline="#ffe600", width=3, tags=tag)
+            c.create_text(x, y, text=p.number(child).split("-")[-1], fill="white",
+                          font=("Malgun Gothic", 10, "bold"), tags=tag)
+        close = node.get("close")
+        if isinstance(close, list):
+            x, y = self.to_px(*close)
+            c.create_rectangle(x - R, y - R, x + R, y + R, fill="#2060e0", outline="white", width=3)
+            c.create_text(x, y, text="X", fill="white", font=("Malgun Gothic", 11, "bold"))
+        elif close == "back":
+            x0, y0, w, _ = self.view
+            t = c.create_text(x0 + w - 14, y0 + 14, text="닫기: 뒤로 키", anchor="ne", fill="white",
+                              font=("Malgun Gothic", 11, "bold"))
+            bx0, by0, bx1, by1 = c.bbox(t)
+            c.tag_lower(c.create_rectangle(bx0 - 6, by0 - 4, bx1 + 6, by1 + 4, fill="#2060e0", outline="white"), t)
+
+    def to_px(self, rx, ry):
+        x0, y0, w, h = self.view
+        return x0 + rx * w, y0 + ry * h
+
+    def to_ratio(self, x, y):
+        """캔버스 좌표 → 캡처 안의 비율. 캡처 밖이면 None."""
+        if not self.view:
+            return None
+        x0, y0, w, h = self.view
+        rx, ry = (x - x0) / w, (y - y0) / h
+        return (rx, ry) if 0 <= rx <= 1 and 0 <= ry <= 1 else None
 
     def say(self, text):
         self.status.config(text=text)
