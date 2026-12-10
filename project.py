@@ -31,6 +31,8 @@ class Project:
                 self.data = json.loads(self.file.read_text(encoding="utf-8"))
             except ValueError as e:  # 덮어쓰지 않는다: 사람이 고칠 수 있게 그대로 둔다
                 raise ValueError(f"project.json 을 읽을 수 없습니다 (파일이 깨졌을 수 있음): {e}")
+            if not isinstance(self.data, dict) or not isinstance(self.data.get("root"), dict):
+                raise ValueError("HUD_PPT 프로젝트 파일이 아닙니다 (project.json 에 메뉴 트리가 없음).")
             self._clean_shots()  # 트리를 읽었을 때만: project.json 이 없는 폴더의 캡처를 지우지 않게
         else:
             self.data = {"name": self.dir.name, "build": "", "author": "",
@@ -150,7 +152,9 @@ class Project:
         """캡처 이미지(PIL)를 저장한다. 캡처 교체는 되돌리지 않는다."""
         f = self.shot(node)
         f.parent.mkdir(parents=True, exist_ok=True)
-        image.save(f)
+        tmp = f.with_suffix(".tmp")  # 저장 중 꺼져도 깨진 PNG 가 남지 않게
+        image.save(tmp, "PNG")
+        os.replace(tmp, f)
 
     def save(self):
         """임시 파일에 쓰고 바꿔 끼운다: 쓰는 도중 꺼져도 project.json 이 깨지지 않게."""

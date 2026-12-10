@@ -100,6 +100,8 @@ def test_open_folder_safely(d):
     (d / "project.json").write_text("{깨짐", encoding="utf-8")
     raises(lambda: Project(d))
     assert (d / "project.json").read_text(encoding="utf-8") == "{깨짐"
+    (d / "project.json").write_text("{}", encoding="utf-8")  # 3단계 리뷰 5: 다른 프로그램의 json
+    raises(lambda: Project(d))
 
 
 def test_autosave(d):
