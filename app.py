@@ -110,7 +110,7 @@ class App:
         self.canvas.bind("<Double-Button-1>", self.on_double)
         body.add(self.canvas, weight=4)
         self.menu = tk.Menu(root, tearoff=0)  # 우클릭 닫기 위치 메뉴
-        self.tree_menu = tk.Menu(root, tearoff=0)  # 트리 우클릭: 이름 변경·삭제
+        self.tree_menu = tk.Menu(root, tearoff=0)  # 트리 우클릭: 이름 변경·번호 바꾸기·삭제
         root.bind("<Delete>", lambda e: self.delete())
         root.bind("<Control-z>", lambda e: self.undo())
         root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 else None)  # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
@@ -376,13 +376,15 @@ class App:
         self.edit(self.project.set_closes, self.current, close, home)
 
     def on_tree_right(self, e):
-        """트리 우클릭: 그 항목의 [이름 변경]·[삭제] 메뉴. 지금 위치는 옮기지 않는다."""
+        """트리 우클릭: 그 항목의 [이름 변경]·[번호 바꾸기]·[삭제] 메뉴. 지금 위치는 옮기지 않는다."""
         node_id = self.tree.identify_row(e.y)
         if not node_id:
             return
         m = self.tree_menu
         m.delete(0, "end")
         m.add_command(label="이름 변경", command=lambda: self.rename(node_id))
+        m.add_command(label="번호 바꾸기", command=lambda: self.reorder(node_id),
+                      state="disabled" if node_id == ROOT_ID else "normal")
         m.add_command(label="삭제", command=lambda: self.delete(node_id),
                       state="disabled" if node_id == ROOT_ID else "normal")
         m.tk_popup(e.x_root, e.y_root)
@@ -400,6 +402,20 @@ class App:
                                       initialvalue=node["name"], parent=self.root)
         if name is not None:
             self.edit(self.project.rename, node_id, name)
+
+    def reorder(self, node_id):
+        """같은 단계 안에서 몇 번째로 옮길지 물어 옮긴다 (예: 11 → 3, 원래 3부터는 하나씩 밀림)."""
+        p = self.project
+        node = p.find(node_id)
+        if not node:  # 메뉴가 떠 있는 동안 지워지거나 되돌려짐
+            return
+        siblings = p.parent(node)["children"]
+        pos = simpledialog.askinteger("번호 바꾸기", f"{p.label(node)} 을(를) 몇 번째로 옮길까요? (1~{len(siblings)})",
+                                      initialvalue=siblings.index(node) + 1, minvalue=1, maxvalue=len(siblings),
+                                      parent=self.root)
+        if pos and pos != siblings.index(node) + 1:
+            self.edit(p.reorder, node_id, pos - 1)
+            self.say(f"'{p.label(p.find(node_id))}' 로 옮겼습니다. 아래 단계 번호도 함께 바뀝니다.")
 
     def delete(self, node_id=None):
         """node_id(트리 메뉴) 또는 선택한 기록 버튼을 아래 단계와 함께 지운다."""

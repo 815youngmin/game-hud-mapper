@@ -214,6 +214,19 @@ def test_home_close(d):
     texts = [sh.text_frame.text for sh in prs.slides[3].shapes if sh.has_text_frame]
     assert "X" in texts and "M" in texts and any("M = 메인으로" in t for t in texts)
 
+
+def test_reorder(d):
+    p = Project(d)
+    ids = [p.add(ROOT_ID, 0.1, 0.1) for _ in range(11)]
+    for i, n in enumerate(ids):
+        p.rename(n, f"b{i + 1}")
+    sub = p.add(ids[10], 0.5, 0.5)
+    p.reorder(ids[10], 2)  # 11 → 3 (2 아래)
+    assert [p.label(n) for n in p.root["children"][:4]] == ["1 b1", "2 b2", "3 b11", "4 b3"]
+    assert p.number(p.find(sub)) == "3-1"  # 아래 단계 번호도 따라감
+    assert p.undo() and p.label(p.find(ids[10])) == "11 b11"
+    raises(lambda: p.reorder(ROOT_ID, 0))
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

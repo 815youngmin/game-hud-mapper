@@ -123,6 +123,17 @@ class Project:
             raise ValueError("메인 화면에는 닫기 위치가 없습니다.")
         self._edit(node_id, lambda n: n.update(close=close, home=home))
 
+    def reorder(self, node_id, index):
+        """같은 단계 안에서 node 를 index(0부터) 자리로 옮긴다 → 번호가 다시 매겨진다 (뒤늦게 찾은 버튼)."""
+        if node_id == ROOT_ID:
+            raise ValueError("메인 화면은 옮길 수 없습니다.")
+
+        def change(n):
+            siblings = self.parent(n)["children"]
+            siblings.remove(n)
+            siblings.insert(index, n)
+        self._edit(node_id, change)
+
     def delete(self, node_id):
         """node 와 그 아래를 트리에서 뺀다. 캡처 파일은 되돌리기를 위해 남기고, 프로젝트를 다시 열 때 정리한다."""
         if node_id == ROOT_ID:
