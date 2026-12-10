@@ -2,10 +2,12 @@
 
 3단계: 창 틀, 프로젝트 새로 만들기/열기, 기기 선택, 메뉴 트리, 캡처 화면 표시, [기록 시작](메인 화면 캡처).
 4단계: 기록 버튼 추가·선택·드래그·삭제·이름, 우클릭 닫기 위치, 닫기 = 뒤로 키, 되돌리기. (게임은 누르지 않는다)
+6단계: [PPT 만들기] → 프로젝트 폴더의 hud.pptx 를 만들고 연다.
 5단계: 들어가기(더블클릭)·닫기 — 게임을 실제로 누르고 뎁스 이동, 처음 온 화면은 캡처 확인 창, [다시 캡처].
 게임을 누르는 것은 '들어가기'와 '닫기' 두 가지뿐이다 (기획서 §5.4).
 실행: python app.py
 """
+import os
 import shutil
 import tkinter as tk
 from pathlib import Path
@@ -14,6 +16,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from PIL import Image, ImageTk
 
 import device
+import ppt
 from project import ROOT_ID, Project
 
 # ponytail: exe 로 묶으면 __file__ 이 임시 폴더를 가리킨다. 8단계(exe 빌드)에서 sys.executable 기준으로 바꾼다
@@ -53,7 +56,8 @@ class App:
         ttk.Button(top, text="다시 찾기", command=self.find_devices).pack(side="left")
         self.where = ttk.Label(top, font=("Malgun Gothic", 11, "bold"))
         self.where.pack(side="left", padx=20)
-        ttk.Button(top, text="기록 시작", command=self.start).pack(side="right")
+        ttk.Button(top, text="PPT 만들기", command=self.make_ppt).pack(side="right")
+        ttk.Button(top, text="기록 시작", command=self.start).pack(side="right", padx=(0, 4))
 
         # 아래: 상태 바, 동작 버튼 (몸통보다 먼저 붙여야 창이 작아져도 보인다)
         self.status = ttk.Label(root, padding=(10, 4), anchor="w")
@@ -406,6 +410,20 @@ class App:
         ttk.Button(buttons, text="취소", command=win.destroy).pack(side="left", padx=4)
         win.grab_set()  # 확인하는 동안 기록 창을 건드리지 못하게
         win.wait_window()
+
+    def make_ppt(self):
+        if not self.project:
+            return
+        try:
+            out = ppt.write_pptx(self.project)
+        except OSError as e:  # PowerPoint 에서 열어 둔 파일은 덮어쓸 수 없다
+            messagebox.showerror("PPT", f"PPT 를 저장하지 못했습니다. 열려 있으면 닫고 다시 누르세요.\n{e}")
+            return
+        self.say(f"PPT 를 만들었습니다: {out}")
+        try:
+            os.startfile(out)
+        except OSError:  # .pptx 를 열 프로그램이 없는 PC
+            messagebox.showinfo("PPT", f"PPT 를 만들었습니다:\n{out}")
 
     # ---- 화면 ----
 

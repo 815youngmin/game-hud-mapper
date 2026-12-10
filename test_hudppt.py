@@ -114,6 +114,28 @@ def test_autosave(d):
     assert q.number(q.root) == "" and q.label(q.root) == "메인"
 
 
+def test_ppt(d):
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    a = p.add(ROOT_ID, 0.5, 0.5)
+    b = p.add(a, 0.2, 0.2)
+    c = p.add(ROOT_ID, 0.7, 0.7)
+    p.rename(a, "가방"), p.rename(b, "장비 탭")
+    p.set_close(a, [0.9, 0.1]), p.set_close(b, "back")
+    for n, size in [(p.root, (2560, 1440)), (p.find(a), (1080, 1920))]:  # 가로·세로 화면, b·c 는 캡처 없음
+        p.save_shot(n, Image.new("RGB", size, "gray"))
+    prs = Presentation(str(write_pptx(p)))
+    texts = [[sh.text_frame.text for sh in s.shapes if sh.has_text_frame] for s in prs.slides]
+    assert len(prs.slides) == 2 + 3  # 표지, 목록, 항목 3장
+    assert "화면 3개" in texts[0][1] and "1-1 장비 탭" in texts[1][1]
+    assert texts[3][0] == "메인 › 1 가방 › 1-1 장비 탭" and "닫기: 뒤로 키" in texts[3][3]
+    assert "캡처 없음" in texts[3] and "X" in texts[2]  # b 캡처 없음, a 닫기 X
+    for s in prs.slides:  # 그림·표시가 슬라이드 밖으로 나가지 않음
+        for sh in s.shapes:
+            assert 0 <= sh.left and sh.left + sh.width <= prs.slide_width and sh.top + sh.height <= prs.slide_height
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):
