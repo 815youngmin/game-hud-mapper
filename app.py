@@ -9,6 +9,7 @@
 """
 import os
 import shutil
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -23,6 +24,7 @@ from project import ROOT_ID, Project
 PROJECTS = Path(__file__).resolve().parent / "projects"
 BG = "#2b2f36"
 R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
+WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("빈 곳 클릭: 버튼 추가 · 버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
         "우클릭: 닫기 위치 · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
@@ -70,7 +72,8 @@ class App:
                       activeforeground="white", relief="flat", padx=10,
                       font=("Malgun Gothic", 9, "bold")).pack(side="left", padx=(0, 4))
         for text, cmd in [("다시 캡처", self.recapture), ("이름 변경", self.rename), ("삭제", self.delete),
-                          ("닫기 = 뒤로 키", self.close_back), ("되돌리기", self.undo)]:
+                          ("닫기 = 뒤로 키", lambda: self.set_close("back")),
+                          ("닫기 지우기", lambda: self.set_close(None)), ("되돌리기", self.undo)]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 4))
 
         # 왼쪽 트리 + 오른쪽 캡처 화면
@@ -269,13 +272,13 @@ class App:
             return
         self.edit(self.project.set_close, self.current, list(r))
 
-    def close_back(self):
+    def set_close(self, close):
         if not self.project:
             return
         if self.current == ROOT_ID:
             self.say("메인 화면에는 닫기 위치가 없습니다.")
             return
-        self.edit(self.project.set_close, self.current, "back")
+        self.edit(self.project.set_close, self.current, close)
 
     def rename(self):
         if not self.selected:
@@ -330,6 +333,8 @@ class App:
         self.current = node["id"]
         self.refresh()
         if not self.project.shot(node).exists():
+            self.root.update_idletasks()
+            time.sleep(WAIT)
             self.confirm_capture(node)
 
     def close(self):
