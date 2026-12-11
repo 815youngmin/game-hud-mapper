@@ -6,6 +6,7 @@
                 파란 원(닫기 X 자리) = 부모 화면, 초록 원(M 자리) = 메인. 구석에 [◀ 뒤로]·[⌂ 메인]·[트리]. 슬라이드 쇼(F5)에서 동작
   설명용 장(항목마다 한 장)  제목 = 경로. 왼쪽 = 부모 화면 캡처 + 누른 자리(빨간 원),
                 오른쪽 = 열린 화면 캡처 + 닫기 위치(파란 X, 여럿이면 X1·X2, 뒤로 키면 글자, 메인으로 닫기는 초록 M)
+  스크롤 버튼 (F10)  보라 원 + 미는 방향 화살표. 스크롤된 화면은 하위 화면처럼 장이 생긴다
   화면 아닌 버튼 (Q12 변화 없음, Q13 누르지 않음)  슬라이드 없이 부모 화면 슬라이드에 회색·주황 원 + 목록
 
 표시는 그림에 박지 않고 도형으로 올린다: PPT 에서 옮기거나 지울 수 있다.
@@ -19,7 +20,7 @@ from pathlib import Path
 from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
@@ -37,6 +38,7 @@ COL2 = EDGE + COLW + GAP  # 오른쪽 칸 시작
 TREE = [(16, 2), (14, 3), (12, 4), (11, 4), (10, 4)]  # 목록 (글자 pt, 최대 칸 수): 다 들어가는 가장 큰 글자
 FONT = "맑은 고딕"
 RED, YELLOW, BLUE, GREEN, WHITE, GRAY, DARK = "E02020", "FFE600", "2060E0", "20A040", "FFFFFF", "999999", "222222"
+PURPLE = "8040E0"  # 스크롤 버튼
 KINDS = {"none": ("변화 없음", "회색 = 변화 없는 버튼", GRAY), "skip": ("누르지 않음", "주황 = 누르지 않는 버튼", "F08000")}
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 
@@ -97,6 +99,17 @@ def write_pptx(p, out=None):
             link(m, target)
         else:  # 이동 없는 버튼(변화 없음·누르지 않음)도 같은 모양
             m.fill.background()
+
+    def arrow(slide, x1, y1, x2, y2):
+        """스크롤 버튼의 미는 방향 (보라 화살표). 원보다 먼저 그려 원 아래에 깔리게."""
+        a = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1), Inches(x2), Inches(y2))
+        a.shadow.inherit = False
+        a.line.color.rgb, a.line.width = RGBColor.from_string(PURPLE), Pt(3)
+        a.line._ln.append(a.line._ln.makeelement(qn("a:tailEnd"), {"type": "triangle"}))
+
+    def edge(r):
+        """옮겨서 화면 밖으로 나간 스크롤 끝점 → 캡처 가장자리 (기기에서 미는 자리와 같게)."""
+        return [min(max(v, 0.0), 1.0) for v in r]
 
     def no_click_advance(slide):
         """슬라이드 쇼에서 빈 곳을 눌러도 다음 장으로 넘어가지 않게 (클릭용 장). python-pptx 에 없는 설정이라 XML 로."""
@@ -162,8 +175,8 @@ def write_pptx(p, out=None):
     text(slide, 0, 3.8, W, 0.6, "  ·  ".join(s for s in info if s), 18, color="555555", align=PP_ALIGN.CENTER)
 
     # 목록 (클릭용 장을 먼저 만들어 둬야 링크를 걸 수 있으므로 줄은 아래에서 채운다)
-    rows = ["    " * len(p.path(n)) + p.label(n) + (f'  ({KINDS[n["close"]][0]})' if n.get("close") in BUTTONS else "")
-            for n in nodes]
+    rows = ["    " * len(p.path(n)) + p.label(n) + (f'  ({KINDS[n["close"]][0]})' if n.get("close") in BUTTONS else
+                                                  "  (스크롤)" if "swipe" in n else "") for n in nodes]
     top, area_h = 1.2, H - 1.2 - EDGE
     for size, most in TREE:
         lines = int(area_h / (size / 72 * 1.5))  # 칸 하나의 줄 수 (줄 간격 1.5)
@@ -217,7 +230,10 @@ def write_pptx(p, out=None):
         at = lambda r: (x + r[0] * w, y + r[1] * h)
         for c in node["children"]:
             kind = c["close"] if c["close"] in BUTTONS else None
-            spot(slide, *at(c["tap"]), KINDS[kind][2] if kind else RED, None if kind else clicks[c["id"]])
+            if "swipe" in c:
+                arrow(slide, *at(c["tap"]), *at(edge(c["swipe"])))
+            spot(slide, *at(c["tap"]), KINDS[kind][2] if kind else PURPLE if "swipe" in c else RED,
+                 None if kind else clicks[c["id"]])
         if node is not p.root:
             close, home = node["close"], node.get("home")
             for pt in close if isinstance(close, list) else []:
@@ -229,12 +245,17 @@ def write_pptx(p, out=None):
     for node in screens:
         parent = p.parent(node)
         slide = new(" › ".join(p.label(n) for n in [p.root] + p.path(node)))
-        x, y, w, h = left = picture(slide, parent, EDGE, "① 진입 위치 (부모 화면)")
+        scroll = "swipe" in node
+        x, y, w, h = left = picture(slide, parent, EDGE, "① 스크롤 전 (보라 화살표 방향으로 밀기)" if scroll else
+                                    "① 진입 위치 (부모 화면)")
+        if scroll:
+            ex, ey = edge(node["swipe"])
+            arrow(slide, x + node["tap"][0] * w, y + node["tap"][1] * h, x + ex * w, y + ey * h)
         mark(slide, MSO_SHAPE.OVAL, x + node["tap"][0] * w - DOT / 2, y + node["tap"][1] * h - DOT / 2,
-             DOT, DOT, RED, YELLOW, p.number(node).split("-")[-1])
+             DOT, DOT, PURPLE if scroll else RED, YELLOW, p.number(node).split("-")[-1])
         close, home = node["close"], node.get("home")
-        caption = "② 열린 화면" + ("  ·  닫기: 뒤로 키" if close == "back" else
-                                  "  ·  X = 위로 닫기" if close else "") + ("  ·  M = 메인으로" if home else "")
+        caption = ("② 스크롤 후  ·  닫기: 반대로 밀기" if scroll else "② 열린 화면" + ("  ·  닫기: 뒤로 키" if close == "back" else
+                                  "  ·  X = 위로 닫기" if close else "")) + ("  ·  M = 메인으로" if home else "")
         x, y, w, h = picture(slide, node, COL2, caption)
         for points, letter, color in [(close, "X", BLUE), (home, "M", GREEN)]:
             for i, (cx, cy) in enumerate(points if isinstance(points, list) else []):

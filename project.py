@@ -4,9 +4,11 @@
   project.json      메뉴 트리 (좌표는 화면 비율 0~1)
   shots/<id>.png    화면별 캡처. id 는 바뀌지 않으므로 지우거나 순서가 바뀌어도 파일을 옮기지 않는다
 
-노드: {"id", "name", "tap": [x, y], "close": [[x, y], ...] | "back" | "none" | "skip" | None, "children": [...]}
+노드: {"id", "name", "tap": [x, y], "close": [[x, y], ...] | "back" | "none" | "skip" | "swipe" | None, "children": [...]}
   닫기 좌표는 여러 개일 수 있다 (닫기 버튼이 둘인 화면). [닫기]는 첫 번째를 누른다.
   "home": [[x, y], ...]  메인으로 바로 가는 닫기 (Q15, 없으면 null 또는 키 없음). [메인으로]는 첫 번째를 누른다.
+  "swipe": [x, y]  스크롤 버튼 (F10): tap 에서 여기까지 스와이프하면 스크롤된 화면(= 하위 화면).
+                   close 는 늘 "swipe" (반대로 스와이프). 메인으로 닫기(home)는 쓸 수 있다.
   루트(메인 화면)는 tap 이 없고 close 는 항상 None.
   번호(1, 1-2…)는 저장하지 않고 트리 순서로 계산한다 → 지우면 뒤 번호가 저절로 당겨진다.
 
@@ -38,6 +40,10 @@ class Project:
             for n in self.nodes():  # 예전 파일: 닫기 좌표 하나 [x, y] → [[x, y]]
                 if isinstance(n.get("close"), list) and n["close"] and not isinstance(n["close"][0], list):
                     n["close"] = [n["close"]]
+                if "swipe" in n:  # 손으로 고친 파일: 스크롤 버튼의 닫기는 늘 반대로 밀기
+                    n["close"] = "swipe"
+                elif n.get("close") == "swipe":  # 끝점 없는 스크롤 닫기 → 닫기 없음
+                    n["close"] = None
             self._clean_shots()  # 트리를 읽었을 때만: project.json 이 없는 폴더의 캡처를 지우지 않게
         else:
             self.data = {"name": self.dir.name, "build": "", "author": "",
@@ -97,15 +103,23 @@ class Project:
 
     # 편집은 노드 id 로 받는다: 되돌리기로 바뀐 트리의 옛 dict 를 고치는 실수를 막는다.
 
-    def add(self, parent_id, x, y):
-        """parent 화면의 (x, y) 에 기록 버튼을 추가한다 → 새 노드의 id."""
+    def add(self, parent_id, x, y, swipe=None):
+        """parent 화면의 (x, y) 에 기록 버튼을 추가한다 → 새 노드의 id. swipe=(x, y) 면 그리로 미는 스크롤 버튼."""
         new_id = uuid.uuid4().hex[:8]
-        self._edit(parent_id, lambda n: n["children"].append(
-            {"id": new_id, "name": "", "tap": [x, y], "close": None, "children": []}))
+        node = {"id": new_id, "name": "", "tap": [x, y], "close": None, "children": []}
+        if swipe:
+            node.update(swipe=list(swipe), close="swipe")
+        self._edit(parent_id, lambda n: n["children"].append(node))
         return new_id
 
     def move(self, node_id, x, y):
-        self._edit(node_id, lambda n: n.update(tap=[x, y]))
+        """버튼을 (x, y) 로. 스크롤 버튼은 끝점도 같이 옮긴다: 방향·거리를 지키려고 여기서는 자르지 않고,
+        화면 밖 부분은 밀 때(device.swipe)와 그릴 때 가장자리로 자른다."""
+        def change(n):
+            if "swipe" in n:
+                n["swipe"] = [e + v - t for e, v, t in zip(n["swipe"], (x, y), n["tap"])]
+            n["tap"] = [x, y]
+        self._edit(node_id, change)
 
     def rename(self, node_id, name):
         self._edit(node_id, lambda n: n.update(name=name.strip()))

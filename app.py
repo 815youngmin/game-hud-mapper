@@ -4,6 +4,7 @@
 4단계: 기록 버튼 추가·선택·드래그·삭제·이름, 우클릭 닫기 위치, 닫기 = 뒤로 키, 되돌리기. (게임은 누르지 않는다)
 6단계: [PPT 만들기] → 프로젝트 폴더의 hud.pptx 를 만들고 연다.
 5단계: 들어가기(더블클릭)·닫기 — 게임을 실제로 누르고 뎁스 이동, 처음 온 화면은 캡처 확인 창, [다시 캡처].
+스크롤 버튼 (F10): 우클릭 [스크롤 만들기] → 끌어서 방향. 들어가기 = 밀고 캡처, 닫기 = 반대로 밀기.
 게임을 누르는 것은 '들어가기'와 '닫기' 두 가지뿐이다 (기획서 §5.4).
 실행: python app.py
 """
@@ -27,9 +28,10 @@ R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
 MARKS = {"close": ("X", "#2060e0"), "home": ("M", "#20a040")}  # 위로 닫기, 메인으로 닫기 (Q15)
 KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f08000")}  # 화면이 아닌 버튼 (Q12, Q13)
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
+SCROLL = "#8040e0"  # 스크롤 버튼 (F10): 시작 원 + 미는 방향 화살표
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 버튼 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 (끌면 옮김) · Delete: 삭제 · Ctrl+Z: 되돌리기")
+        "우클릭: 버튼·스크롤 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 (끌면 옮김) · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -45,6 +47,8 @@ class App:
         self.drag = None  # [버튼 id 또는 닫기 표시 (field, 순번), 누른 x, 누른 y, 지금 x, 지금 y]
         self.naming = None  # (id, 입력 칸): 방금 만든 버튼의 이름 입력 중
         self.closed = False  # 이 클릭이 X·M 으로 닫았음 (더블클릭의 두 번째가 위 화면 버튼을 누르지 않게)
+        self.scrolling = None  # [스크롤 만들기] 뒤 끌기를 기다리는 화면 id
+        self.scroll_from = None  # 스크롤을 끌기 시작한 캔버스 좌표
         root.title("HUD_PPT")
         root.geometry("1280x800")
         root.minsize(900, 560)
@@ -114,6 +118,7 @@ class App:
         self.menu_kind = tk.StringVar()  # 버튼 메뉴의 종류 표시
         typing = lambda e: isinstance(e.widget, tk.Entry)  # 이름 입력 칸의 Delete·Ctrl+Z 는 글자 편집
         root.bind("<Delete>", lambda e: None if typing(e) else self.delete())
+        root.bind("<Escape>", lambda e: self.stop_scroll("스크롤 만들기를 취소했습니다.") if self.scrolling else None)
         root.bind("<Control-z>", lambda e: None if typing(e) else self.undo())
         # Caps Lock 일 때만 (Ctrl+Shift+Z 는 아님)
         root.bind("<Control-Z>", lambda e: self.undo() if e.state & 2 and not typing(e) else None)
@@ -153,6 +158,7 @@ class App:
             messagebox.showerror("프로젝트", str(e))
             return
         self.current = ROOT_ID
+        self.stop_scroll()
         self.root.title(f'HUD_PPT — {self.project.data["name"]}')
         self.refresh()
         self.say(HELP)
@@ -241,8 +247,15 @@ class App:
         self.finish_name()
         self.closed = False
         self.drag = None  # 놓친 버튼 떼기(대화 상자, 창 밖)로 남은 드래그를 버린다
+        self.scroll_from = None
         if not self.view:
             return
+        if self.scrolling:  # [스크롤 만들기]: 여기서 끌기 시작
+            if self.scrolling != self.current:  # 기다리는 동안 화면이 바뀜
+                self.stop_scroll()
+            elif self.to_ratio(e.x, e.y):
+                self.scroll_from = e.x, e.y
+                return
         hit = self.hit(e.x, e.y)
         if hit:  # 선택 + 드래그 준비
             self.selected = hit
@@ -268,6 +281,21 @@ class App:
             self.selected = new
             self.draw()
             self.start_name(new)
+
+    def start_scroll(self, node_id):
+        """우클릭 [스크롤 만들기]: 다음 끌기(손가락으로 미는 방향)를 node_id 화면의 스크롤 버튼으로 만든다."""
+        if node_id != self.current:  # 메뉴가 떠 있는 동안 화면이 바뀜
+            return
+        self.scrolling = node_id
+        self.canvas.config(cursor="crosshair")
+        self.say("스크롤: 캡처 위를 손가락으로 미는 것처럼 끄세요 (아래 내용을 보려면 위로). Esc: 취소")
+
+    def stop_scroll(self, msg=None):
+        self.scrolling = self.scroll_from = None
+        self.canvas.config(cursor="")
+        self.canvas.delete("scrolldraw")
+        if msg:
+            self.say(msg)
 
     def start_name(self, node_id):
         """방금 만든 버튼 옆에 이름 입력 칸. 글자를 치고 Enter 나 다른 곳 클릭 = 그 이름,
@@ -307,6 +335,10 @@ class App:
             self.edit(self.project.rename, node_id, name)
 
     def on_motion(self, e):
+        if self.scroll_from:
+            self.canvas.delete("scrolldraw")
+            self.canvas.create_line(*self.scroll_from, e.x, e.y, fill=SCROLL, width=4, arrow="last",
+                                    arrowshape=(16, 20, 7), tags="scrolldraw")
         if self.drag:
             key, _, _, x, y = self.drag
             tag = "btn:" + key if isinstance(key, str) else "mark:%s:%d" % key[:2]
@@ -314,6 +346,23 @@ class App:
             self.drag[3:] = [e.x, e.y]
 
     def on_release(self, e):
+        if self.scroll_from:
+            (sx, sy), self.scroll_from = self.scroll_from, None
+            self.canvas.delete("scrolldraw")
+            if abs(e.x - sx) + abs(e.y - sy) < 20:  # 클릭만 했거나 너무 짧음: 계속 기다린다
+                self.say("스크롤: 미는 방향으로 더 길게 끄세요. Esc: 취소")
+                return
+            node_id = self.scrolling
+            self.stop_scroll()
+            if node_id != self.current:  # 끄는 중에 화면이 바뀜 (되돌리기 등)
+                return
+            new = self.edit(self.project.add, node_id, *self.to_ratio(sx, sy), self.clamp(e.x, e.y))
+            if new:
+                self.selected = new
+                self.draw()
+                self.start_name(new)
+                self.say("스크롤 버튼을 만들었습니다. 더블클릭: 게임에서 밀고 스크롤된 화면 캡처")
+            return
         if not self.drag:
             return
         key, sx, sy, x, y = self.drag
@@ -345,11 +394,15 @@ class App:
             return
         self.edit(self.project.move, key, *self.moved(node["tap"], x - sx, y - sy))
 
+    def clamp(self, x, y):
+        """캔버스 좌표 → 캡처 안 비율 (밖이면 가장자리)."""
+        x0, y0, w, h = self.view
+        return min(max((x - x0) / w, 0.0), 1.0), min(max((y - y0) / h, 0.0), 1.0)
+
     def moved(self, point, dx, dy):
         """비율 좌표 point 를 캔버스에서 (dx, dy) 픽셀 옮긴 비율 좌표 (캡처 밖으로는 못 나감)."""
         bx, by = self.to_px(*point)
-        x0, y0, w, h = self.view
-        return min(max((bx + dx - x0) / w, 0.0), 1.0), min(max((by + dy - y0) / h, 0.0), 1.0)
+        return self.clamp(bx + dx, by + dy)
 
     def hit_close(self, x, y):
         """(x, y) 에 있는 이 화면 닫기 표시 → ("close" 위로 | "home" 메인으로, 순번). 없으면 None."""
@@ -373,7 +426,9 @@ class App:
         if not (r or btn or hit):
             return
         self.finish_name()
+        self.stop_scroll()
         m, node_id = self.menu, self.current
+        scroll = "swipe" in self.project.find(node_id)  # 스크롤된 화면: 위로 닫기는 늘 반대로 스와이프
         m.delete(0, "end")
         if btn:
             self.selected = btn  # 메뉴가 어느 버튼 것인지 보이게
@@ -382,10 +437,11 @@ class App:
         else:
             if not hit:
                 m.add_command(label="버튼 만들기", command=lambda: self.add_button(node_id, r))
+                m.add_command(label="스크롤 만들기 (끌어서 방향)", command=lambda: self.start_scroll(node_id))
                 m.add_separator()
             state = "disabled" if node_id == ROOT_ID else "normal"
             m.add_command(label="위로 닫기 (파란 X)", command=lambda: self.put_close(node_id, hit, r, "close"),
-                          state=state)
+                          state="disabled" if scroll else state)
             m.add_command(label="메인으로 닫기 (초록 M)", command=lambda: self.put_close(node_id, hit, r, "home"),
                           state=state)
             if hit:
@@ -393,7 +449,8 @@ class App:
                 m.add_command(label="지우기", command=lambda: self.put_close(node_id, hit, r, None))
             else:
                 m.add_separator()
-                m.add_command(label="위로 닫기 = 뒤로 키", command=lambda: self.set_close("back", node_id), state=state)
+                m.add_command(label="위로 닫기 = 뒤로 키", command=lambda: self.set_close("back", node_id),
+                              state="disabled" if scroll else state)
                 m.add_command(label="닫기 모두 지우기", command=lambda: self.set_close(None, node_id, clear_home=True),
                               state=state)
         m.tk_popup(e.x_root, e.y_root)
@@ -413,7 +470,8 @@ class App:
         self.menu_kind.set(node["close"] if node["close"] in BUTTONS else "screen")
         for v, t in [("screen", "화면 열림"), ("none", "변화 없음"), ("skip", "누르지 않음")]:
             m.add_radiobutton(label=t, value=v, variable=self.menu_kind, command=lambda v=v: self.set_kind(node_id, v),
-                              state="disabled" if node_id == ROOT_ID or (v != "screen" and node["children"]) else "normal")
+                              state="disabled" if node_id == ROOT_ID or "swipe" in node
+                              or (v != "screen" and node["children"]) else "normal")
         m.add_separator()
         m.add_command(label="삭제", command=lambda: self.delete(node_id), state=root)
 
@@ -430,14 +488,14 @@ class App:
             point = list(r)
         if field:
             points[field].append(point)
-        close = points["close"] or (node["close"] if node["close"] == "back" and field != "close" else None)
+        close = points["close"] or (node["close"] if node["close"] in ("back", "swipe") and field != "close" else None)
         self.edit(self.project.set_closes, node["id"], close, points["home"] or None)
 
     def set_kind(self, node_id=None, kind=None):
         """종류 선택: 화면 열림 / 변화 없음 / 누르지 않음 (선택한 버튼 창, 또는 버튼 메뉴의 node_id·kind)."""
         node = self.project.find(node_id or self.selected)
         kind = kind or self.kind.get()
-        if not node:  # 메뉴가 떠 있는 동안 지워지거나 되돌려짐
+        if not node or "swipe" in node:  # 메뉴가 떠 있는 동안 지워지거나 되돌려짐 / 스크롤 버튼은 종류가 없음
             return
         if kind != "screen" and node["children"]:
             self.say("아래 단계가 있는 버튼은 화면 열림만 됩니다.")
@@ -451,7 +509,7 @@ class App:
         p = self.project
         node = p.find(self.selected) if p and self.selected else None
         for r in self.radios:
-            r.state(["!disabled"] if node else ["disabled"])
+            r.state(["!disabled"] if node and "swipe" not in node else ["disabled"])
         if not node:
             self.kind.set("")
             self.info.config(text="없음\n빈 곳 우클릭 → [버튼 만들기]로 만든 버튼이 선택됩니다.")
@@ -463,6 +521,11 @@ class App:
             lines.append("들어가기: 게임만 누르고 위치 그대로")
         elif close == "skip":
             lines.append("들어가기: 게임을 누르지 않음")
+        elif close == "swipe":
+            home = len(node.get("home") or [])
+            lines += ["스크롤: 들어가기 = 밀기, 닫기 = 반대로 밀기" + (f" · 메인으로 M {home}개" if home else "")
+                      + " · 캡처 " + ("있음" if p.shot(node).exists() else "없음"),
+                      f'아래 단계 {len(node["children"])}개']
         else:
             home = len(node.get("home") or [])
             lines += ["닫기: " + ("뒤로 키" if close == "back" else f"X {len(close)}개" if close else "아직 없음")
@@ -475,8 +538,9 @@ class App:
         """빈 곳 메뉴 [위로 닫기 = 뒤로 키]·[닫기 모두 지우기]. 메인으로 닫기는 [닫기 모두 지우기]만 지운다."""
         if node_id != self.current or node_id == ROOT_ID:  # 메뉴가 떠 있는 동안 화면이 바뀜
             return
-        home = None if clear_home else self.project.find(node_id).get("home")
-        self.edit(self.project.set_closes, node_id, close, home)
+        node = self.project.find(node_id)
+        home = None if clear_home else node.get("home")
+        self.edit(self.project.set_closes, node_id, "swipe" if "swipe" in node else close, home)
 
     def on_tree_right(self, e):
         """트리 우클릭: 캡처의 버튼 우클릭과 같은 버튼 메뉴. 지금 위치는 옮기지 않는다."""
@@ -557,6 +621,8 @@ class App:
     # ---- 들어가기·닫기 (게임을 실제로 누른다) ----
 
     def on_double(self, e):
+        if self.scrolling:  # 스크롤 끌기를 기다리는 중: 첫 클릭이 선택하지 않았으니 예전 선택에 들어가지 않는다
+            return
         hit = self.hit(e.x, e.y) if self.view else None
         # 첫 클릭이 이미 그 버튼을 선택했다. X·M 으로 닫은 클릭 뒤의 더블클릭은 위 화면 버튼을 누르지 않는다
         if hit and not self.closed:
@@ -576,7 +642,8 @@ class App:
         if node["close"] == "skip":  # 누르면 실행되는 버튼 (Q13)
             self.say(f"'{self.project.label(node)}' 는 누르지 않는 버튼입니다.")
             return
-        if not self.tap(lambda: self.device.tap(*node["tap"])):
+        if not self.tap(lambda: self.device.swipe(*node["tap"], *node["swipe"]) if "swipe" in node
+                        else self.device.tap(*node["tap"])):
             return
         if node["close"] == "none":  # 화면이 바뀌지 않는 버튼 (Q12): 위치 그대로
             self.say(f"'{self.project.label(node)}' 를 눌렀습니다 (화면 변화 없음).")
@@ -601,7 +668,13 @@ class App:
         if not close:  # None, 또는 손으로 고친 파일의 []
             self.say("위로 닫기 위치가 없습니다. 우클릭 → [위로 닫기] 또는 [위로 닫기 = 뒤로 키]로 지정하세요.")
             return
-        if not self.tap(lambda: self.device.back() if close == "back" else self.device.tap(*close[i])):
+        if close == "swipe":  # 스크롤된 화면: 들어올 때의 반대로 민다
+            action = lambda: self.device.swipe(*node["swipe"], *node["tap"])
+        elif close == "back":
+            action = lambda: self.device.back()
+        else:
+            action = lambda: self.device.tap(*close[i])
+        if not self.tap(action):
             return
         self.current = self.project.parent(node)["id"]
         self.refresh()
@@ -725,12 +798,18 @@ class App:
         if p.find(self.current)["close"] in BUTTONS:  # 되돌리기로 지금 화면이 화면 아닌 버튼이 됨
             self.current = p.parent(p.find(self.current))["id"]
             self.say("지금 화면이 화면 아닌 버튼이 되어 위 화면으로 옮겼습니다. 게임이 그 화면에 있으면 게임에서 닫으세요.")
+        if self.scrolling and self.scrolling != self.current:  # 트리 클릭·되돌리기·들어가기로 화면이 바뀜
+            self.stop_scroll()
         if self.selected not in [c["id"] for c in p.find(self.current)["children"]]:
             self.selected = None  # 지워졌거나 되돌려졌거나, 다른 화면으로 옮겨 감
         for n in p.nodes():
             text = ("▶ " if n["id"] == self.current else "") + (p.label(n) or "(이름 없음)")
             if n.get("close") in BUTTONS:
                 text += f'  ({KINDS[n["close"]][0]})'
+            elif "swipe" in n and p.shot(n).exists():
+                text += "  (스크롤)"
+            elif "swipe" in n:
+                text += "  (스크롤, 캡처 없음)"
             elif not p.shot(n).exists():
                 text += "  (캡처 없음)"
             parent = "" if n is p.root else p.parent(n)["id"]
@@ -790,7 +869,11 @@ class App:
             tag = "btn:" + child["id"]
             if child["id"] == self.selected:
                 c.create_oval(x - R - 7, y - R - 7, x + R + 7, y + R + 7, outline="white", width=2, dash=(5, 4), tags=tag)
-            fill = KINDS[child["close"]][1] if child["close"] in BUTTONS else "#e02020"
+            fill = KINDS[child["close"]][1] if child["close"] in BUTTONS else SCROLL if "swipe" in child else "#e02020"
+            if "swipe" in child:  # 미는 방향 화살표 (원 아래에 깔림)
+                end = [min(max(v, 0.0), 1.0) for v in child["swipe"]]  # 옮겨서 밖으로 나간 끝점은 가장자리 (기기와 같게)
+                c.create_line(x, y, *self.to_px(*end), fill=SCROLL, width=4, arrow="last",
+                              arrowshape=(16, 20, 7), tags=tag)
             c.create_oval(x - R, y - R, x + R, y + R, fill=fill, outline="#ffe600", width=3, tags=tag)
             c.create_text(x, y, text=p.number(child).split("-")[-1], fill="white",
                           font=("Malgun Gothic", 10, "bold"), tags=tag)
@@ -803,9 +886,10 @@ class App:
                 c.create_text(x, y, text=letter if len(points) == 1 else f"{letter}{i + 1}", fill="white",
                               font=("Malgun Gothic", 11 if len(points) == 1 else 9, "bold"), tags=tag)
         close = node.get("close")
-        if close == "back":
+        if close in ("back", "swipe"):
             x0, y0, w, _ = self.view
-            t = c.create_text(x0 + w - 14, y0 + 14, text="닫기: 뒤로 키", anchor="ne", fill="white",
+            t = c.create_text(x0 + w - 14, y0 + 14, text="닫기: 뒤로 키" if close == "back" else "닫기: 반대로 스크롤",
+                              anchor="ne", fill="white",
                               font=("Malgun Gothic", 11, "bold"))
             bx0, by0, bx1, by1 = c.bbox(t)
             c.tag_lower(c.create_rectangle(bx0 - 6, by0 - 4, bx1 + 6, by1 + 4, fill="#2060e0", outline="white"), t)

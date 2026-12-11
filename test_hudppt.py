@@ -331,6 +331,53 @@ def test_click_slides_many(d):
     tree_btn = [sh for sh in clicks[-1].shapes if sh.has_text_frame and sh.text_frame.text == "트리"][0]
     assert tree_btn.click_action.target_slide == trees[1]  # [트리] = 이 화면이 있는 목록 장
 
+
+def test_scroll(d):
+    from pptx import Presentation
+    from ppt import write_pptx
+    p = Project(d)
+    shop = p.add(ROOT_ID, 0.5, 0.5)
+    sc = p.add(shop, 0.5, 0.8, swipe=(0.5, 0.2))  # 위로 밀기 = 아래 내용 보기
+    item = p.add(sc, 0.3, 0.6)
+    n = p.find(sc)
+    assert n["swipe"] == [0.5, 0.2] and n["close"] == "swipe"
+    p.move(sc, 0.6, 0.9)  # 끝점도 같이
+    assert [round(v, 6) for v in p.find(sc)["swipe"]] == [0.6, 0.3]
+    p.move(sc, 0.5, 0.1)  # 끝점이 화면 밖(-0.5)이 돼도 방향·거리는 그대로 (자르는 것은 밀 때·그릴 때)
+    assert [round(v, 6) for v in p.find(sc)["swipe"]] == [0.5, -0.5]
+    p.move(sc, 0.5, 0.8)  # 되돌아오면 원래 끝점 (0 길이로 망가지지 않음)
+    assert [round(v, 6) for v in p.find(sc)["swipe"]] == [0.5, 0.2]
+    p.move(sc, 0.5, 0.1)
+    p.undo()
+    assert p.find(sc)["tap"] == [0.5, 0.8]
+    # 손으로 고친 파일: 스크롤 버튼의 닫기는 늘 반대로 밀기, 끝점 없는 "swipe" 닫기는 없음으로
+    import json
+    data = json.loads(p.file.read_text(encoding="utf-8"))
+    data["root"]["children"][0]["children"][0]["close"] = "skip"
+    data["root"]["children"][0]["close"] = "swipe"
+    p.file.write_text(json.dumps(data), encoding="utf-8")
+    q = Project(d)
+    assert q.find(sc)["close"] == "swipe" and q.find(shop)["close"] is None
+    q.set_closes(shop, [[0.9, 0.1]], None)
+    p = Project(d)
+    p.save_shot(p.find(shop), Image.new("RGB", (1600, 900), "gray"))
+    prs = Presentation(str(write_pptx(Project(d))))  # 다시 읽어도 그대로
+    s = list(prs.slides)
+    assert [sh.text_frame.text.strip() for sh in s[1].shapes if sh.click_action.target_slide is not None][2] \
+        == "1-1  (스크롤)"
+    shop_click, sc_click = s[3], s[4]
+    lines = [sh for sh in shop_click.shapes if sh.shape_type == 9]  # 화살표 (연결선)
+    ln = lines[0].line._ln
+    assert len(lines) == 1 and ln[-1].tag.endswith("tailEnd") and ln[-1].get("type") == "triangle"  # a:ln 안 마지막(스키마 순서)
+    spots = [sh for sh in shop_click.shapes if sh.click_action.target_slide is sc_click]
+    assert len(spots) == 1  # 보라 원 → 스크롤된 화면 장
+    assert [sh.click_action.target_slide for sh in sc_click.shapes][-1] is s[5]  # 스크롤 화면 안 버튼 → 그 화면
+    page = s[doc(prs) + 1]  # 설명용: 상점, 스크롤, 상품
+    texts = [sh.text_frame.text for sh in page.shapes if sh.has_text_frame]
+    assert any(t.startswith("① 스크롤 전") for t in texts) and any(t.startswith("② 스크롤 후") for t in texts)
+    assert any(sh.shape_type == 9 for sh in page.shapes)
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

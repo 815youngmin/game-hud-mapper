@@ -1,10 +1,11 @@
-"""adb로 Android 기기를 다룬다: 기기 목록, 캡처, 탭, 뒤로 키.
+"""adb로 Android 기기를 다룬다: 기기 목록, 캡처, 탭, 스와이프, 뒤로 키.
 
 좌표는 화면 비율(0~1)로 받는다. 기기 해상도는 마지막 캡처의 크기로 안다 (회전도 반영됨).
 
 수동 확인 (기기를 켜 두고):
   python device.py              캡처해서 capture.png 로 저장
   python device.py tap 0.5 0.5  화면 가운데를 탭
+  python device.py swipe 0.5 0.7 0.5 0.3   가운데를 위로 밀기 (아래로 스크롤)
   python device.py back         뒤로 키
 """
 import io
@@ -72,6 +73,14 @@ class Device:
         w, h = self.size
         adb("shell", "input", "tap", str(min(int(x * w), w - 1)), str(min(int(y * h), h - 1)), serial=self.serial)
 
+    def swipe(self, x1, y1, x2, y2, ms=800):
+        """비율 좌표 (x1, y1) → (x2, y2) 로 민다. 천천히(ms) 밀어 손을 뗀 뒤 관성으로 더 가지 않게."""
+        if self.size is None:
+            self.capture()
+        w, h = self.size
+        px = lambda v, n: str(min(max(int(v * n), 0), n - 1))  # 옮겨서 화면 밖으로 나간 끝점은 가장자리로
+        adb("shell", "input", "swipe", px(x1, w), px(y1, h), px(x2, w), px(y2, h), str(ms), serial=self.serial)
+
     def back(self):
         adb("shell", "input", "keyevent", "4", serial=self.serial)  # 4 = KEYCODE_BACK
 
@@ -86,6 +95,9 @@ if __name__ == "__main__":
         if sys.argv[1:2] == ["tap"]:
             d.tap(float(sys.argv[2]), float(sys.argv[3]))
             print("탭:", sys.argv[2], sys.argv[3], "해상도", d.size)
+        elif sys.argv[1:2] == ["swipe"]:
+            d.swipe(*map(float, sys.argv[2:6]))
+            print("스와이프:", *sys.argv[2:6], "해상도", d.size)
         elif sys.argv[1:2] == ["back"]:
             d.back()
             print("뒤로 키")
