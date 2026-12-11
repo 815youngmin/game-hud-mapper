@@ -30,6 +30,7 @@ from project import Project
 W, H = 13.333, 7.5  # 슬라이드 (인치, 16:9)
 EDGE, GAP, TOP = 0.3, 0.2, 1.6  # 가장자리, 그림 사이, 그림 시작 높이
 DOT = 0.34  # 표시 도형 크기
+PIN = 0.08  # 번호 원을 옆에 둔 버튼의 누르는 자리 점
 SPOT = 0.47  # 클릭용 장의 클릭 영역 지름 (1.2cm). 버튼 크기는 기록하지 않으므로 모두 같다
 PX = 1600  # 캡처를 긴 변 1600픽셀 JPEG 로 줄여 넣는다 (원본 PNG 는 장당 수 MB)
 NOTE = 0.6  # 그림 아래 글 두 줄 높이
@@ -107,6 +108,18 @@ def write_pptx(p, out=None):
         a.line.color.rgb, a.line.width = RGBColor.from_string(PURPLE), Pt(3)
         a.line._ln.append(a.line._ln.makeelement(qn("a:tailEnd"), {"type": "triangle"}))
 
+    def pin(slide, node, x, y, w, h, color):
+        """번호 원을 옆에 둔 버튼: 누르는 자리의 작은 점과 원까지 잇는 선 (원보다 먼저 그려 아래에) → 원 가운데."""
+        bx, by = x + p.badge(node)[0] * w, y + p.badge(node)[1] * h
+        if "badge" in node:
+            tx, ty = x + node["tap"][0] * w, y + node["tap"][1] * h
+            a = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(tx), Inches(ty), Inches(bx), Inches(by))
+            a.shadow.inherit = False
+            a.line.color.rgb, a.line.width = RGBColor.from_string(color), Pt(1.5)
+            dot = mark(slide, MSO_SHAPE.OVAL, tx - PIN / 2, ty - PIN / 2, PIN, PIN, color, WHITE, "")
+            dot.line.width = Pt(0.75)  # 작은 버튼을 덮지 않게 얇게
+        return bx, by
+
     def edge(r):
         """옮겨서 화면 밖으로 나간 스크롤 끝점 → 캡처 가장자리 (기기에서 미는 자리와 같게)."""
         return [min(max(v, 0.0), 1.0) for v in r]
@@ -149,8 +162,8 @@ def write_pptx(p, out=None):
         for kind, (_, legend, color) in KINDS.items():
             group = [c for c in owner["children"] if c["close"] == kind]
             for c in group:
-                mark(slide, MSO_SHAPE.OVAL, x + c["tap"][0] * w - DOT / 2, y + c["tap"][1] * h - DOT / 2,
-                     DOT, DOT, color, YELLOW, p.number(c).split("-")[-1])
+                bx, by = pin(slide, c, x, y, w, h, color)
+                mark(slide, MSO_SHAPE.OVAL, bx - DOT / 2, by - DOT / 2, DOT, DOT, color, YELLOW, p.number(c).split("-")[-1])
             if group:  # 칸 폭 한 줄(약 45자)에 들어가게 6개까지
                 names = ", ".join(p.label(c) for c in group[:6]) + (f" 외 {len(group) - 6}개" if len(group) > 6 else "")
                 notes.append(f"{legend}: {names}")
@@ -230,10 +243,10 @@ def write_pptx(p, out=None):
         at = lambda r: (x + r[0] * w, y + r[1] * h)
         for c in node["children"]:
             kind = c["close"] if c["close"] in BUTTONS else None
+            color = KINDS[kind][2] if kind else PURPLE if "swipe" in c else RED
             if "swipe" in c:
                 arrow(slide, *at(c["tap"]), *at(edge(c["swipe"])))
-            spot(slide, *at(c["tap"]), KINDS[kind][2] if kind else PURPLE if "swipe" in c else RED,
-                 None if kind else clicks[c["id"]])
+            spot(slide, *pin(slide, c, x, y, w, h, color), color, None if kind else clicks[c["id"]])
         if node is not p.root:
             close, home = node["close"], node.get("home")
             for pt in close if isinstance(close, list) else []:
@@ -251,8 +264,9 @@ def write_pptx(p, out=None):
         if scroll:
             ex, ey = edge(node["swipe"])
             arrow(slide, x + node["tap"][0] * w, y + node["tap"][1] * h, x + ex * w, y + ey * h)
-        mark(slide, MSO_SHAPE.OVAL, x + node["tap"][0] * w - DOT / 2, y + node["tap"][1] * h - DOT / 2,
-             DOT, DOT, PURPLE if scroll else RED, YELLOW, p.number(node).split("-")[-1])
+        bx, by = pin(slide, node, x, y, w, h, PURPLE if scroll else RED)
+        mark(slide, MSO_SHAPE.OVAL, bx - DOT / 2, by - DOT / 2, DOT, DOT, PURPLE if scroll else RED, YELLOW,
+             p.number(node).split("-")[-1])
         close, home = node["close"], node.get("home")
         caption = ("② 스크롤 후  ·  닫기: 반대로 밀기" if scroll else "② 열린 화면" + ("  ·  닫기: 뒤로 키" if close == "back" else
                                   "  ·  X = 위로 닫기" if close else "")) + ("  ·  M = 메인으로" if home else "")

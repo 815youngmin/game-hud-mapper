@@ -25,6 +25,7 @@ from project import ROOT_ID, Project
 PROJECTS = Path(__file__).resolve().parent / "projects"
 BG = "#2b2f36"
 R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
+PIN = 4  # 누르는 자리 점 반지름 (번호 원을 옆으로 옮겼을 때 보인다)
 MARKS = {"close": ("X", "#2060e0"), "home": ("M", "#20a040")}  # 위로 닫기, 메인으로 닫기 (Q15)
 KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f08000")}  # 화면이 아닌 버튼 (Q12, Q13)
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
@@ -32,8 +33,8 @@ SCROLL = "#8040e0"  # 스크롤 버튼 (F10): 시작 원 + 미는 방향 화살�
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
 STILL = 3  # 스크롤 뒤: 연달아 찍은 두 장의 평균 밝기 차이(0~255)가 이보다 작으면 멈춘 것 (반짝이는 효과 정도는 넘김)
 STILL_TRIES = 6  # 그래도 안 멈추면 이만큼 더 찍고 마지막 화면 (캡처 한 번 약 1초)
-HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
-        "우클릭: 버튼·스크롤 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 (끌면 옮김) · Delete: 삭제 · Ctrl+Z: 되돌리기")
+HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 끌기: 원 가운데 = 누르는 자리, 가장자리 = 번호 원만 · "
+        "우클릭: 버튼·스크롤 만들기·닫기·버튼 메뉴 · X·M 클릭: 그 자리로 닫기 (끌면 옮김) · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
 
 class App:
@@ -254,11 +255,17 @@ class App:
         return result
 
     def hit(self, x, y):
-        """(x, y) 에 있는 기록 버튼의 id. 겹치면 나중에 그린(위에 있는) 것."""
+        """(x, y) 에 있는 기록 버튼(누르는 점 또는 번호 원)의 id. 겹치면 나중에 그린(위에 있는) 것."""
+        return (self.hit_part(x, y) or [None])[0]
+
+    def hit_part(self, x, y):
+        """(x, y) 에 있는 기록 버튼 → (id, "pin" 누르는 점 | "badge" 번호 원). 위에 그린 버튼부터 보고,
+        한 버튼 안에서는 점이 먼저: 원 가운데를 끌면 누르는 자리를 옮긴다."""
         for child in reversed(self.project.find(self.current)["children"]):
-            bx, by = self.to_px(*child["tap"])
-            if (x - bx) ** 2 + (y - by) ** 2 <= (R + 4) ** 2:
-                return child["id"]
+            for part, where, r in (("pin", child["tap"], PIN + 4), ("badge", self.project.badge(child), R + 4)):
+                bx, by = self.to_px(*where)
+                if (x - bx) ** 2 + (y - by) ** 2 <= r ** 2:
+                    return child["id"], part
         return None
 
     def on_press(self, e):
@@ -274,10 +281,10 @@ class App:
             elif self.to_ratio(e.x, e.y):
                 self.scroll_from = e.x, e.y
                 return
-        hit = self.hit(e.x, e.y)
-        if hit:  # 선택 + 드래그 준비
-            self.selected = hit
-            self.drag = [hit, e.x, e.y, e.x, e.y]
+        hit = self.hit_part(e.x, e.y)
+        if hit:  # 선택 + 드래그 준비: 누르는 점(원 가운데)이면 누르는 자리, 원이면 번호 원만 옮긴다
+            self.selected = hit[0]
+            self.drag = [hit[::-1], e.x, e.y, e.x, e.y]
             self.draw()
             return
         mark = self.hit_close(e.x, e.y)
@@ -333,7 +340,7 @@ class App:
     def draw_marks_naming(self):
         """입력 칸을 그 버튼 옆에 놓는다. 캔버스를 다시 그리면(창 크기 등) 지워지므로 draw_marks 가 매번 부른다."""
         node_id, entry = self.naming
-        x, y = self.to_px(*self.project.find(node_id)["tap"])
+        x, y = self.to_px(*self.project.badge(self.project.find(node_id)))
         self.canvas.delete("naming")
         left = x > self.canvas.winfo_width() - 180  # 오른쪽 끝 버튼은 칸을 왼쪽에
         self.canvas.create_window(x - R - 8 if left else x + R + 8, y, window=entry, anchor="e" if left else "w",
@@ -359,9 +366,13 @@ class App:
                                     arrowshape=(16, 20, 7), tags="scrolldraw")
         if self.drag:
             key, _, _, x, y = self.drag
-            tag = "btn:" + key if isinstance(key, str) else "mark:%s:%d" % key[:2]
-            self.canvas.move(tag, e.x - x, e.y - y)
+            c = self.canvas
+            c.move("%s:%s" % key if len(key) == 2 else "mark:%s:%d" % key[:2], e.x - x, e.y - y)
             self.drag[3:] = [e.x, e.y]
+            dot, ring = (c.bbox("dot:" + key[1]), c.bbox("ring:" + key[1])) if len(key) == 2 else (None, None)
+            if dot and ring:  # 누르는 점과 번호 원을 잇는 선을 따라 늘인다 (끄는 중에 되돌려져 없으면 그냥 둔다)
+                (a, b, a2, b2), (d, f, d2, f2) = dot, ring
+                c.coords("line:" + key[1], (a + a2) / 2, (b + b2) / 2, (d + d2) / 2, (f + f2) / 2)
 
     def on_release(self, e):
         if self.scroll_from:
@@ -386,7 +397,7 @@ class App:
         key, sx, sy, x, y = self.drag
         self.drag = None
         clicked = abs(x - sx) + abs(y - sy) <= 3
-        if isinstance(key, tuple):  # 닫기 X·M
+        if len(key) == 3:  # 닫기 X·M
             field, i, start = key
             if clicked:
                 self.closed = True  # 더블클릭의 두 번째가 위 화면 버튼에 들어가지 않게
@@ -407,10 +418,22 @@ class App:
             return
         if clicked:  # 클릭만 함 (선택)
             return
-        node = self.project.find(key)
+        part, node_id = key
+        node = self.project.find(node_id)
         if not node:  # 드래그 중에 지워지거나 되돌려짐
             return
-        self.edit(self.project.move, key, *self.moved(node["tap"], x - sx, y - sy))
+        if part == "pin":
+            self.edit(self.project.move, node_id, *self.moved(node["tap"], x - sx, y - sy))
+            return
+        xy = self.moved(self.project.badge(node), x - sx, y - sy)
+        tx, ty = self.to_px(*node["tap"])
+        bx, by = self.to_px(*xy)
+        if (bx - tx) ** 2 + (by - ty) ** 2 <= R ** 2:  # 누르는 점 위에 놓으면 다시 하나로
+            xy = None
+        if xy is None and "badge" not in node:  # 바뀐 것 없음 (되돌리기 기록을 남기지 않는다)
+            self.draw()
+        else:
+            self.edit(self.project.set_badge, node_id, xy)
 
     def clamp(self, x, y):
         """캔버스 좌표 → 캡처 안 비율 (밖이면 가장자리)."""
@@ -884,18 +907,24 @@ class App:
             else:  # 입력 중에 화면이 바뀜 (되돌리기 등): 친 글자로 끝낸다
                 self.root.after_idle(self.finish_name)
         for child in node["children"]:
-            x, y = self.to_px(*child["tap"])
-            tag = "btn:" + child["id"]
-            if child["id"] == self.selected:
-                c.create_oval(x - R - 7, y - R - 7, x + R + 7, y + R + 7, outline="white", width=2, dash=(5, 4), tags=tag)
+            i = child["id"]
+            tx, ty = self.to_px(*child["tap"])
+            x, y = self.to_px(*p.badge(child))
+            pin = "pin:" + i  # 누르는 자리와 함께 움직이는 것 (번호 원을 따로 두지 않았으면 원도)
+            tags = ("badge:" + i,) + (() if "badge" in child else (pin,))
             fill = KINDS[child["close"]][1] if child["close"] in BUTTONS else SCROLL if "swipe" in child else "#e02020"
+            c.create_line(tx, ty, x, y, fill=fill, width=2, tags="line:" + i)
             if "swipe" in child:  # 미는 방향 화살표 (원 아래에 깔림)
                 end = [min(max(v, 0.0), 1.0) for v in child["swipe"]]  # 옮겨서 밖으로 나간 끝점은 가장자리 (기기와 같게)
-                c.create_line(x, y, *self.to_px(*end), fill=SCROLL, width=4, arrow="last",
-                              arrowshape=(16, 20, 7), tags=tag)
-            c.create_oval(x - R, y - R, x + R, y + R, fill=fill, outline="#ffe600", width=3, tags=tag)
+                c.create_line(tx, ty, *self.to_px(*end), fill=SCROLL, width=4, arrow="last",
+                              arrowshape=(16, 20, 7), tags=pin)
+            c.create_oval(tx - PIN, ty - PIN, tx + PIN, ty + PIN, fill=fill, outline="white", width=2,
+                          tags=(pin, "dot:" + i))
+            if i == self.selected:
+                c.create_oval(x - R - 7, y - R - 7, x + R + 7, y + R + 7, outline="white", width=2, dash=(5, 4), tags=tags)
+            c.create_oval(x - R, y - R, x + R, y + R, fill=fill, outline="#ffe600", width=3, tags=tags + ("ring:" + i,))
             c.create_text(x, y, text=p.number(child).split("-")[-1], fill="white",
-                          font=("Malgun Gothic", 10, "bold"), tags=tag)
+                          font=("Malgun Gothic", 10, "bold"), tags=tags)
         for field, (letter, color) in MARKS.items():
             points = node.get(field)
             for i, (rx, ry) in enumerate(points if isinstance(points, list) else []):

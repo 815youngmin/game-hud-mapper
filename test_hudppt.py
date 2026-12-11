@@ -378,6 +378,43 @@ def test_scroll(d):
     assert any(sh.shape_type == 9 for sh in page.shapes)
 
 
+def test_badge(d):
+    from pptx import Presentation
+    from pptx.util import Emu
+    from ppt import write_pptx
+    p = Project(d)
+    bag = p.add(ROOT_ID, 0.9, 0.9)  # 작은 버튼: 번호 원은 옆에 그린다
+    gear = p.add(ROOT_ID, 0.1, 0.1)  # 원이 누르는 자리 위 (예전과 같음)
+    assert p.badge(p.find(bag)) == [0.9, 0.9] and "badge" not in p.find(bag)
+    p.set_badge(bag, (0.7, 0.6))
+    assert p.badge(p.find(bag)) == [0.7, 0.6] and p.find(bag)["tap"] == [0.9, 0.9]
+    p.move(bag, 0.95, 0.95)  # 누르는 자리만 옮긴다
+    assert p.find(bag)["badge"] == [0.7, 0.6]
+    p.undo()
+    p.set_badge(bag, None)
+    assert "badge" not in p.find(bag)
+    p.undo()
+    assert Project(d).find(bag)["badge"] == [0.7, 0.6]  # 저장·다시 읽기
+    p.save_shot(p.root, Image.new("RGB", (1600, 900), "gray"))
+    p.save_shot(p.find(bag), Image.new("RGB", (1600, 900), "gray"))
+    prs = Presentation(str(write_pptx(Project(d))))
+    s = list(prs.slides)
+    main_click = s[2]  # 표지, 트리, 메인 화면 클릭용 장
+    pic = next(sh for sh in main_click.shapes if sh.shape_type == 13)
+    lines = [sh for sh in main_click.shapes if sh.shape_type == 9]
+    assert len(lines) == 1  # 번호 원을 옆에 둔 버튼만 선이 있다
+    ends = sorted([(lines[0].begin_x, lines[0].begin_y), (lines[0].end_x, lines[0].end_y)])
+    at = lambda r: (round(pic.left + r[0] * pic.width), round(pic.top + r[1] * pic.height))
+    near = lambda a, b: abs(a[0] - b[0]) < 2000 and abs(a[1] - b[1]) < 2000
+    assert near(ends[0], at((0.7, 0.6))) and near(ends[1], at((0.9, 0.9)))
+    spots = [sh for sh in main_click.shapes if sh.click_action.target_slide is not None and not sh.text_frame.text
+             and sh.top > pic.top]
+    centers = [(sh.left + sh.width // 2, sh.top + sh.height // 2) for sh in spots]
+    assert any(near(c, at((0.7, 0.6))) for c in centers) and any(near(c, at((0.1, 0.1))) for c in centers)
+    page = s[doc(prs)]  # 설명용 첫 장 (가방): 왼쪽 메인 캡처에 선 + 점
+    assert any(sh.shape_type == 9 for sh in page.shapes)
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

@@ -9,6 +9,7 @@
   "home": [[x, y], ...]  메인으로 바로 가는 닫기 (Q15, 없으면 null 또는 키 없음). [메인으로]는 첫 번째를 누른다.
   "swipe": [x, y]  스크롤 버튼 (F10): tap 에서 여기까지 스와이프하면 스크롤된 화면(= 하위 화면).
                    close 는 늘 "swipe" (반대로 스와이프). 메인으로 닫기(home)는 쓸 수 있다.
+  "badge": [x, y]  번호 원을 그리는 자리 (작은 버튼을 가리지 않게, 없으면 tap 위). 누르는 자리는 늘 tap.
   루트(메인 화면)는 tap 이 없고 close 는 항상 None.
   번호(1, 1-2…)는 저장하지 않고 트리 순서로 계산한다 → 지우면 뒤 번호가 저절로 당겨진다.
 
@@ -44,6 +45,9 @@ class Project:
                     n["close"] = "swipe"
                 elif n.get("close") == "swipe":  # 끝점 없는 스크롤 닫기 → 닫기 없음
                     n["close"] = None
+                b = n.get("badge", [0, 0])  # 손으로 고친 파일: 좌표가 아닌 번호 원 자리는 버린다 (원은 누르는 자리 위로)
+                if not (isinstance(b, list) and len(b) == 2 and all(isinstance(v, (int, float)) for v in b)):
+                    n.pop("badge")
             self._clean_shots()  # 트리를 읽었을 때만: project.json 이 없는 폴더의 캡처를 지우지 않게
         else:
             self.data = {"name": self.dir.name, "build": "", "author": "",
@@ -96,6 +100,10 @@ class Project:
             return node["name"]
         return f'{self.number(node)} {node["name"]}'.strip()
 
+    def badge(self, node):
+        """번호 원 자리 (따로 두지 않았으면 누르는 자리)."""
+        return node.get("badge") or node["tap"]
+
     def shot(self, node):
         return self.dir / "shots" / f'{node["id"]}.png'
 
@@ -120,6 +128,10 @@ class Project:
                 n["swipe"] = [e + v - t for e, v, t in zip(n["swipe"], (x, y), n["tap"])]
             n["tap"] = [x, y]
         self._edit(node_id, change)
+
+    def set_badge(self, node_id, xy):
+        """번호 원을 xy 에 그린다. None 이면 누르는 자리(tap) 위로 되돌린다."""
+        self._edit(node_id, lambda n: n.pop("badge", None) if xy is None else n.update(badge=list(xy)))
 
     def rename(self, node_id, name):
         self._edit(node_id, lambda n: n.update(name=name.strip()))
