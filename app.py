@@ -15,7 +15,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from PIL import Image, ImageTk
+from PIL import Image, ImageChops, ImageStat, ImageTk
 
 import device
 import ppt
@@ -30,6 +30,8 @@ KINDS = {"none": ("변화 없음", "#888888"), "skip": ("누르지 않음", "#f0
 BUTTONS = tuple(KINDS)  # `in` 검사용: 닫기 값이 좌표(list)면 dict 의 `in` 은 TypeError
 SCROLL = "#8040e0"  # 스크롤 버튼 (F10): 시작 원 + 미는 방향 화살표
 WAIT = 0.5  # 들어간 뒤 캡처까지 기다리는 초 (UI 가 뜨는 연출)
+STILL = 3  # 스크롤 뒤: 연달아 찍은 두 장의 평균 밝기 차이(0~255)가 이보다 작으면 멈춘 것 (반짝이는 효과 정도는 넘김)
+STILL_TRIES = 6  # 그래도 안 멈추면 이만큼 더 찍고 마지막 화면 (캡처 한 번 약 1초)
 HELP = ("버튼 클릭: 선택 · 더블클릭: 들어가기 · 드래그: 위치 수정 · "
         "우클릭: 버튼·스크롤 만들기·닫기·버튼 메뉴 · 만든 뒤 바로 이름 입력 · X·M 클릭: 그 자리로 닫기 (끌면 옮김) · Delete: 삭제 · Ctrl+Z: 되돌리기")
 
@@ -198,6 +200,22 @@ class App:
         if device.is_black(image):
             messagebox.showwarning("캡처", "검은 화면이 찍혔습니다. 캡처가 막힌 앱일 수 있습니다.")
         return image
+
+    def capture_still(self):
+        """스크롤이 멈출 때까지 연달아 찍어, 바로 전 장과 거의 같아진 화면을 돌려준다. 실패하면 None."""
+        prev = self.capture()
+        for _ in range(STILL_TRIES):
+            if prev is None:
+                return None
+            self.say("스크롤이 멈추기를 기다리는 중…")
+            now = self.capture()
+            if now is None:
+                return None
+            small = [im.convert("L").resize((160, 90)) for im in (prev, now)]
+            if ImageStat.Stat(ImageChops.difference(*small)).mean[0] < STILL:
+                return now
+            prev = now
+        return prev
 
     # ---- 기록 ----
 
@@ -653,7 +671,7 @@ class App:
         if not self.project.shot(node).exists():
             self.root.update_idletasks()
             time.sleep(WAIT)
-            self.confirm_capture(node)
+            self.confirm_capture(node, still="swipe" in node)  # 스크롤은 멈춘 뒤 찍는다
 
     def close(self, i=0):
         """이 화면의 닫기(좌표 또는 뒤로 키)를 게임에서 누르고, 한 단계 위로 올라간다.
@@ -713,9 +731,10 @@ class App:
             return
         self.confirm_capture(self.project.find(self.current))
 
-    def confirm_capture(self, node):
-        """기기 화면을 미리 보여 주고 [캡처]하면 저장한다. 연출이 끝나지 않았으면 [다시 보기]."""
-        image = self.capture()
+    def confirm_capture(self, node, still=False):
+        """기기 화면을 미리 보여 주고 [캡처]하면 저장한다. 연출이 끝나지 않았으면 [다시 보기].
+        still: 화면이 멈출 때까지 기다렸다 찍는다 (스크롤 뒤)."""
+        image = self.capture_still() if still else self.capture()
         if image is None:
             return
         win = tk.Toplevel(self.root)
