@@ -294,17 +294,41 @@ def test_click_slides(d):
 
 def test_click_slides_many(d):
     from pptx import Presentation
+    from pptx.util import Pt
     from ppt import write_pptx
-    p = Project(d)
-    ids = [p.add(ROOT_ID, 0.05 * i, 0.5) for i in range(1, 21)]  # 목록 21줄 → 두 장
-    p.rename(ids[-1], "아주 긴 이름 " * 10)
-    prs = Presentation(str(write_pptx(p)))
-    s = list(prs.slides)
-    trees, main, last = s[1:3], s[3], s[3 + 20]
-    rows = [sh for sh in trees[1].shapes if sh.click_action.target_slide is not None]
-    assert len(rows) == 3 and rows[-1].click_action.target_slide == last  # 둘째 장 줄의 링크
-    assert rows[-1].text_frame.text.endswith("…") and not rows[-1].text_frame.word_wrap  # 긴 줄은 줄이고 한 줄로
-    tree_btn = [sh for sh in last.shapes if sh.has_text_frame and sh.text_frame.text == "트리"][0]
+
+    def tree(n):
+        """화면 n개짜리 PPT → (목록 장들, 클릭용 장들, 목록 장마다 줄 도형)."""
+        p = Project(d / str(n))
+        for i in range(n):
+            p.add(ROOT_ID, 0.5, 0.5)
+        p.rename(p.root["children"][-1]["id"], "아주 긴 이름 " * 10)
+        prs = Presentation(str(write_pptx(p)))
+        s = list(prs.slides)
+        pages = sum(1 for sl in s if sl.shapes[0].text_frame.text.startswith("메뉴 트리"))
+        trees = s[1:1 + pages]
+        rows = [[sh for sh in t.shapes if sh.click_action.target_slide is not None] for t in trees]
+        for r in rows:  # 칸 안: 슬라이드를 벗어나지 않고 줄끼리 겹치지 않음
+            for sh in r:
+                assert sh.left + sh.width <= prs.slide_width and sh.top + sh.height <= prs.slide_height
+            boxes = {(sh.left, sh.top) for sh in r}
+            assert len(boxes) == len(r)
+        return trees, s[1 + pages:1 + pages + n + 1], rows
+
+    trees, clicks, rows = tree(20)  # 21줄 → 한 장, 16pt 두 칸
+    assert len(trees) == 1 and len(rows[0]) == 21
+    assert len({sh.left for sh in rows[0]}) == 2 and rows[0][0].text_frame.paragraphs[0].runs[0].font.size == Pt(16)
+    last = rows[0][-1]
+    assert last.click_action.target_slide == clicks[-1]
+    assert last.text_frame.text.endswith("…") and not last.text_frame.word_wrap  # 긴 줄은 칸 폭에 맞춰 줄이고 한 줄로
+
+    trees, clicks, rows = tree(100)  # 101줄 → 그래도 한 장 (글자 줄이고 4칸)
+    assert len(trees) == 1 and len({sh.left for sh in rows[0]}) == 4
+
+    trees, clicks, rows = tree(130)  # 10pt·4칸도 넘치면 그때만 두 장
+    assert len(trees) == 2 and sum(map(len, rows)) == 131
+    assert rows[1][-1].click_action.target_slide == clicks[-1]  # 둘째 장 줄의 링크
+    tree_btn = [sh for sh in clicks[-1].shapes if sh.has_text_frame and sh.text_frame.text == "트리"][0]
     assert tree_btn.click_action.target_slide == trees[1]  # [트리] = 이 화면이 있는 목록 장
 
 if __name__ == "__main__":

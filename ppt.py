@@ -1,7 +1,7 @@
 """기록한 메뉴 트리와 캡처로 PPT 를 만든다 (설계서 §7).
 
   표지          프로젝트명, 빌드, 날짜, 화면 수, 작성자
-  목록          메뉴 트리 (18줄마다 한 장). 항목을 누르면 그 화면의 클릭용 장으로
+  목록          메뉴 트리. 넘치면 옆 칸으로 이어 쓰고 글자를 줄여 한 장에 (10pt·4칸도 넘칠 때만 여러 장). 항목을 누르면 그 화면의 클릭용 장으로
   클릭용 장      메인 + 화면마다 한 장. 캡처를 크게 넣고 버튼 자리(흐린 원)를 누르면 그 화면으로,
                 파란 원(닫기 X 자리) = 부모 화면, 초록 원(M 자리) = 메인. 구석에 [◀ 뒤로]·[⌂ 메인]·[트리]. 슬라이드 쇼(F5)에서 동작
   설명용 장(항목마다 한 장)  제목 = 경로. 왼쪽 = 부모 화면 캡처 + 누른 자리(빨간 원),
@@ -34,7 +34,7 @@ PX = 1600  # 캡처를 긴 변 1600픽셀 JPEG 로 줄여 넣는다 (원본 PNG 
 NOTE = 0.6  # 그림 아래 글 두 줄 높이
 COLW = (W - 2 * EDGE - GAP) / 2  # 한 칸(슬라이드 절반) 폭
 COL2 = EDGE + COLW + GAP  # 오른쪽 칸 시작
-LINES = 18  # 목록 한 장의 줄 수
+TREE = [(16, 2), (14, 3), (12, 4), (11, 4), (10, 4)]  # 목록 (글자 pt, 최대 칸 수): 다 들어가는 가장 큰 글자
 FONT = "맑은 고딕"
 RED, YELLOW, BLUE, GREEN, WHITE, GRAY, DARK = "E02020", "FFE600", "2060E0", "20A040", "FFFFFF", "999999", "222222"
 KINDS = {"none": ("변화 없음", "회색 = 변화 없는 버튼", GRAY), "skip": ("누르지 않음", "주황 = 누르지 않는 버튼", "F08000")}
@@ -164,7 +164,15 @@ def write_pptx(p, out=None):
     # 목록 (클릭용 장을 먼저 만들어 둬야 링크를 걸 수 있으므로 줄은 아래에서 채운다)
     rows = ["    " * len(p.path(n)) + p.label(n) + (f'  ({KINDS[n["close"]][0]})' if n.get("close") in BUTTONS else "")
             for n in nodes]
-    pages = -(-len(rows) // LINES)
+    top, area_h = 1.2, H - 1.2 - EDGE
+    for size, most in TREE:
+        lines = int(area_h / (size / 72 * 1.5))  # 칸 하나의 줄 수 (줄 간격 1.5)
+        cols = min(most, -(-len(rows) // lines))
+        if len(rows) <= lines * cols:
+            break
+    per_page = lines * cols
+    col_w = (W - 2 * EDGE - GAP * (cols - 1)) / cols
+    pages = -(-len(rows) // per_page)
     trees = [new("메뉴 트리" + (f" ({i + 1}/{pages})" if pages > 1 else "")) for i in range(pages)]
 
     # 클릭용 장: 메인 + 화면마다 한 장
@@ -177,10 +185,19 @@ def write_pptx(p, out=None):
             n = p.parent(n)
         return clicks[n["id"]]
 
-    row_h = (H - 1.2 - EDGE) / LINES
+    row_h = area_h / lines
+    fits = (col_w - 0.2) * 72 / size - 1  # 칸 폭(안쪽 여백 빼고)에 들어가는 글자 폭, 글자 크기 단위
     for i, (n, row) in enumerate(zip(nodes, rows)):
-        row = row if len(row) <= 60 else row[:59] + "…"  # 한 줄 칸: 줄바꿈되면 아래 줄을 덮는다
-        box = text(trees[i // LINES], EDGE, 1.2 + row_h * (i % LINES), W - 2 * EDGE, row_h, row, 16, wrap=False)
+        page, j = divmod(i, per_page)
+        col, line = divmod(j, lines)  # 신문처럼 위에서 아래, 다음 칸
+        cut, used = len(row), 0.0
+        for k, ch in enumerate(row):
+            used += 1 if ord(ch) > 0x2E80 else 0.3 if ch == " " else 0.6  # 맑은 고딕 대략 폭
+            if used > fits:
+                cut = k - 1
+                break
+        row = row if cut == len(row) else row[:max(cut, 1)] + "…"  # 한 줄 칸: 줄바꿈되면 아래 줄을 덮는다
+        box = text(trees[page], EDGE + (col_w + GAP) * col, top + row_h * line, col_w, row_h, row, size, wrap=False)
         link(box, clicks.get(n["id"]) or up(n))  # 화면 아닌 버튼은 그 버튼이 있는 화면으로
     for node in [p.root] + screens:
         slide = clicks[node["id"]]
@@ -188,7 +205,7 @@ def write_pptx(p, out=None):
         path = [p.root] + p.path(node)
         title = " › ".join(p.label(n) for n in path)
         text(slide, EDGE, 0.1, W - 2 * EDGE - 3.6, 0.6, title, 14 if len(title) <= 45 else 10, True)  # 긴 경로도 두 줄 안
-        corner = [("트리", trees[nodes.index(node) // LINES])]  # 이 화면이 있는 목록 장
+        corner = [("트리", trees[nodes.index(node) // per_page])]  # 이 화면이 있는 목록 장
         if node is not p.root:
             corner = [("◀ 뒤로", up(node)), ("⌂ 메인", clicks[p.root["id"]])] + corner
         for j, (label, target) in enumerate(reversed(corner)):  # 오른쪽 위부터
