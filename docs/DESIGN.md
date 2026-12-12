@@ -159,7 +159,7 @@ UI와 나머지를 나누는 이유: `project.py`·`ppt.py`는 기기와 화면 
 | 5 ✅ | `app.py` ③: 들어가기·닫기(게임 탭), 캡처 확인 창, 위치 맞추기, 다시 캡처 | 실기기로 2뎁스까지 기록 — **12/10 확인** (LDPlayer: 메인 → 캐릭터 → 도움말, 뒤로 키·X 탭으로 복귀, 리뷰 4건 반영) |
 | 6 ✅ | `ppt.py`: 표지, 목록, 항목별 슬라이드 | 검사 통과 + PowerPoint에서 열어 확인 — **12/10 확인** (PowerPoint로 슬라이드를 그림으로 뽑아 표시 위치 확인, 리뷰 4건 반영) |
 | 7 ✅ | 실사용 점검·수정 | 수동 확인 목록(§9) 전부 — **12/12 확인**: 사용자가 앱·PPT 수동 확인, 실제 게임(Shattered Pixel Dungeon) 기록. 실사용 중 발견해 추가: 스크롤 버튼(Q16), 스크롤 멈춘 뒤 캡처, 작은 버튼 점·원 분리(Q17), X·M 끌기, 한 장 트리 |
-| 8 | exe 빌드, README·시연 자료, GitHub 공개 | exe가 Python 없는 PC에서 실행 — 12/12: PyInstaller 폴더형 빌드, PATH 에서 Python 을 뺀 채 실행·PPT 만들기 확인. README·그림 완료, 시연 영상(YouTube)·Release·공개 전환 남음 |
+| 8 ✅ | exe 빌드, README·시연 자료, GitHub 공개 | exe가 Python 없는 PC에서 실행 — **12/12 완료**: PyInstaller 폴더형 빌드(PATH 에서 Python 을 뺀 채 실행·PPT 만들기 확인), README·그림, [시연 영상](https://youtu.be/cB9pKDVx9iI), Release v1.0(HUD_PPT.zip), 저장소 공개 |
 
 ## 11. 결정 기록
 
