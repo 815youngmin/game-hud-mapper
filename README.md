@@ -8,9 +8,7 @@
 
 ## 시연 영상
 
-[![시연 영상](https://img.youtube.com/vi/cB9pKDVx9iI/hqdefault.jpg)](https://youtu.be/cB9pKDVx9iI)
-
-[YouTube에서 보기](https://youtu.be/cB9pKDVx9iI) — Shattered Pixel Dungeon의 메뉴를 기록하고 PPT를 만드는 과정
+▶ [YouTube에서 보기](https://youtu.be/cB9pKDVx9iI) — Shattered Pixel Dungeon의 메뉴를 기록하고 PPT를 만드는 과정
 
 ## 화면
 
