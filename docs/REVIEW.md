@@ -243,3 +243,18 @@
 
 같이 확인한 것: X·M 끌기(3칸 키)와 버튼 끌기(2칸 키) 구분, 스크롤 대기 중 우선순위, 점 끌기 = 스크롤 끝점도 같이, 제자리 작은 끌기는 되돌리기 기록 없음, 이름 칸은 번호 원 옆, PPT 클릭 영역은 원 자리.
 구현 중 발견: PPT 의 누르는 자리 점 테두리(2.25pt)가 작은 버튼을 덮음 → 0.75pt. 도움말 줄이 넘쳐 "만든 뒤 바로 이름 입력" 문구를 뺌.
+
+## 8단계 — exe 빌드·README (2026-12-12)
+
+독립 리뷰. 확인한 것: exe 에서 projects 가 exe 옆에 생김, README 의 버튼·메뉴 이름과 동작이 코드와 같음, 그림에 Shattered Pixel Dungeon 화면만 있음(바탕화면·개인 정보 없음), python-pptx 템플릿이 exe 에 들어 있음.
+
+| # | 심각도 | 지적 | 반영 |
+|---|---|---|---|
+| 1 | 중간 | README 가 Releases 의 `HUD_PPT.zip` 을 가리키는데 아직 Release 가 없음 | 공개 전환 때 Release 를 함께 만든다 (사용자 확인 후) |
+| 2 | 사소 | "캡처 차단 게임은 기록할 수 없음" — 실제로는 경고만 뜨고 검은 화면도 저장됨 | 문구를 "검은 화면이 찍히고 경고가 뜹니다"로 |
+| 3 | 사소 | exe 78MB 중 numpy 등 쓰지 않는 모듈 약 27MB | `--exclude-module numpy` → 50MB (zip 24MB). 다시 실행·PPT 만들기 확인 |
+| 4 | 사소 | requirements 의 Pillow 만 버전 고정 안 됨 | `Pillow==12.2.0` |
+| 5 | 사소 | 주석이 onefile 기준 ("압축 푼 임시 폴더") | `_internal` 으로 고침 |
+| 6 | 사소 | Program Files 에 풀면 저장 실패 | README 에 쓰기 가능한 폴더 안내 |
+
+exe 확인: PATH 에서 Python 을 뺀 채 `HUD_PPT.exe` 실행(창 뜸, adb 찾음), 같은 방식으로 묶은 `ppt.py` 로 Shattered Pixel Dungeon 기록의 PPT 만들기 성공.

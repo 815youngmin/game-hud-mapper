@@ -8,3 +8,6 @@ dist/
 projects/
 capture.png
 *.pptx
+
+# 시연 영상 (YouTube 에 올림, 저장소에는 넣지 않음)
+*.mp4

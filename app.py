@@ -10,6 +10,7 @@
 """
 import os
 import shutil
+import sys
 import time
 import tkinter as tk
 from pathlib import Path
@@ -22,7 +23,8 @@ import ppt
 from project import ROOT_ID, Project
 
 # ponytail: exe 로 묶으면 __file__ 이 임시 폴더를 가리킨다. 8단계(exe 빌드)에서 sys.executable 기준으로 바꾼다
-PROJECTS = Path(__file__).resolve().parent / "projects"
+# exe 로 묶으면 __file__ 은 _internal 폴더 안: 기록은 exe 옆 projects 에 남긴다
+PROJECTS = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent / "projects"
 BG = "#2b2f36"
 R = 14  # 기록 버튼 동그라미 반지름 (픽셀)
 PIN = 4  # 누르는 자리 점 반지름 (번호 원을 옆으로 옮겼을 때 보인다)
