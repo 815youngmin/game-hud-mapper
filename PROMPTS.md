@@ -57,3 +57,4 @@
 | 49. 작은 HUD 확인 | 2026-12-12 | 작은 버튼 분리 기능 확인했어 | 사용자가 실제 게임에서 확인 완료: 누르는 점·번호 원 분리 (Q17) |
 | 50. 샘플 게임 결정 | 2026-12-12 | 아직 보류중이야 / 픽셀 말고 다른 게임도 추천해줘 → (SuperTuxKart·Lichess·Antimine 추가 추천) → Shattered Pixel Dungeon로 진행할게 | 시연용 샘플 게임 = Shattered Pixel Dungeon (Q5 보류 → 결정). 기획서 Q5·§9 수정 |
 | 51. 마무리 | 2026-12-12 | 마무리 작업을 진행 하고 싶어 → 선택: 영상 = YouTube 일부 공개, 영상엔 픽셀 던전만, 시간 비교 빼기, exe = 폴더(zip) | PyInstaller 폴더형 exe (Python 없이 실행 확인, zip 24MB), exe 옆 projects 저장, README(한국어)·그림 2장(Shattered Pixel Dungeon), requirements.txt, *.mp4 무시. 독립 리뷰 6건 반영. 남은 것: YouTube 링크, Release, 공개 전환 |
+| 52. 시연 영상 링크 | 2026-12-12 | https://youtu.be/cB9pKDVx9iI | README 시연 영상 자리에 YouTube 링크와 썸네일 |
